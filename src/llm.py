@@ -136,7 +136,8 @@ DIABETES ASSESSMENT: state the status given in the input (known diabetic / meets
   from a model score alone.
 HYPERTENSION ASSESSMENT: BP category (ACC/AHA), model score, known history.
 BMI AND METABOLIC RISK: WHO category and the Asian cut-offs (overweight >=23, obese >=27.5).
-KEY CONTRIBUTING FACTORS: from the explainability output (SHAP/LIME), in clinical language.
+KEY CONTRIBUTING FACTORS: from the LIME explainability output (each rule and whether it
+  raised or lowered the diabetes score), in clinical language.
 MEDICATION REVIEW: list each current medication with dose and frequency as recorded and comment on
   relevance. Then explain the rationale for each item in "draft_prescription" (already safety-checked;
   the formatted prescription is appended after your note, so do NOT rewrite it or add other drugs).

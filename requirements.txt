@@ -1,8 +1,7 @@
 numpy
 pandas
-scikit-learn>=1.5
+scikit-learn==1.8.0   # models in models/ were pickled with 1.8.0
 xgboost>=2.0
-shap
 lime
 torch
 transformers
@@ -11,3 +10,4 @@ groq
 openai
 joblib
 reportlab>=4.0
+pyarrow               # needed to unpickle the hybrid model

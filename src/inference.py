@@ -157,21 +157,8 @@ def run_nlp(form: dict, use_llm: bool = True) -> dict:
 
 # ------------------------------------------------------------------ explainability
 def _explain(hyb: dict, row: pd.DataFrame) -> dict:
-    out = {}
-    try:
-        import shap
-        expl = shap.TreeExplainer(hyb["model"])
-        sv = expl.shap_values(row)[0]
-        contrib = {}
-        for c, v in zip(row.columns, sv):
-            key = "biobert_text" if c.startswith("biobert_pc") else c
-            contrib[key] = contrib.get(key, 0.0) + float(v)
-        items = sorted(contrib.items(), key=lambda kv: -abs(kv[1]))
-        out["shap"] = [{"feature": FRIENDLY.get(k, k), "value": _fmt(row.iloc[0].get(k)) if k != "biobert_text" else "text",
-                        "contribution": round(v, 4)} for k, v in items[:8]]
-        out["shap_base_value"] = float(np.ravel(expl.expected_value)[0])
-    except Exception as e:  # noqa: BLE001
-        out["shap_error"] = str(e)
+    """LIME explanation of the hybrid XGBoost diabetes score for this patient."""
+    out = {"method": "LIME"}
     try:
         from lime.lime_tabular import LimeTabularExplainer
         bg = hyb["background"]
@@ -183,9 +170,20 @@ def _explain(hyb: dict, row: pd.DataFrame) -> dict:
                                          discretize_continuous=True, random_state=0)
         inst = row.fillna(med).values[0]  # LIME needs a complete point to perturb around; prediction itself used NaN natively
         fn = lambda a: hyb["model"].predict_proba(pd.DataFrame(a, columns=cols))  # noqa: E731
-        exp = explainer.explain_instance(inst, fn, num_features=8, num_samples=1500)
-        out["lime"] = [{"rule": r, "weight": round(float(w), 4)} for r, w in exp.as_list()
-                       if not r.split()[0].startswith("biobert") and "biobert" not in r][:6]
+        exp = explainer.explain_instance(inst, fn, labels=(1,), num_features=16, num_samples=2000)
+        # BioBERT principal components are not clinically readable on their own: report their summed weight as one item
+        rules, text_w = [], 0.0
+        for r, w in exp.as_list(label=1):
+            if "biobert" in r:
+                text_w += float(w)
+            else:
+                rules.append({"rule": r, "weight": round(float(w), 4)})
+        if abs(text_w) > 1e-4:
+            rules.append({"rule": "Clinical note text (BioBERT)", "weight": round(text_w, 4)})
+        out["lime"] = sorted(rules, key=lambda x: -abs(x["weight"]))[:8]
+        out["lime_intercept"] = round(float(np.ravel(exp.intercept[1])[0]), 4)
+        out["lime_local_prediction"] = round(float(np.ravel(exp.local_pred)[0]), 4)
+        out["lime_fit_r2"] = round(float(exp.score), 3)
     except Exception as e:  # noqa: BLE001
         out["lime_error"] = str(e)
     return out
@@ -347,7 +345,7 @@ def assess(form: dict, overrides: dict | None = None, use_llm: bool = True) -> d
         "data_issues": val["issues"], "nlp_extraction": {k: nlp.get(k) for k in ["conditions", "negated_conditions", "symptoms", "medications",
                                                                                  "family_history", "labs", "other_findings"]},
         "diabetes": diabetes, "hypertension": hypertension,
-        "explainability": {k: explain.get(k) for k in ["shap", "lime"]},
+        "explainability": {k: explain.get(k) for k in ["method", "lime"]},
         "draft_prescription": {k: rx.get(k) for k in ["items", "warnings", "removed_by_safety_check", "review_after"]},
     }
     report, report_src = None, None

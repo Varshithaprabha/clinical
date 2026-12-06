@@ -15,3 +15,6 @@ models/cache/
 Thumbs.db
 .vscode/
 .idea/
+
+# Runtime data (doctor activity log)
+data/

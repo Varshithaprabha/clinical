@@ -14,6 +14,7 @@ The LLM needs `GROQ_API_KEY` set in the environment. The default model is `opena
 The patient name and ID are never sent to the LLM.
 
 ## GUI (as specified in Updates.docx)
+0. **Doctor selection.** The first page lists mock doctors (name, specialty and ID, defined in `src/doctors.py`). Pick one and click *Enter workspace*. There is no login. The chosen doctor appears in the header, with *Switch doctor*, and is used as the prescriber.
 1. **Screening.** Patient identification, then fields 01–13: personal history, medications, family history, measurements with automatic BMI, vision, lower limbs, advice and follow-up. Also Save draft and Continue to processing.
    - **Added fields:**
      - Sex. When filled in, it overrides the notes; if the two disagree, a warning is shown.
@@ -22,7 +23,9 @@ The patient name and ID are never sent to the LLM.
      - Optional fasting glucose, HbA1c and eGFR. The document names fasting glucose and HbA1c as attributes, and eGFR is needed for safe metformin and SGLT2 prescribing.
    - **BMI** updates live as weight and height are typed. It shows the WHO and Asian categories, reads a height like 1.62 as metres (162 cm), and explains when it can't be calculated.
 2. **AI processing.** Shows the record that was received and the progress of each module: data validation and missing-data handling, BMI, clinical NLP extraction, feature preparation, models, and the report.
-3. **Assessment.** Calculated BMI, the hypertension assessment, the diabetes assessment (with the score from every model), and the NLP extraction review, where the clinician can verify the extracted features and re-run the assessment. Also Explainable AI (SHAP + LIME) and the **LLM clinical report in text form**, which can be copied, downloaded as .txt, or **downloaded as a formatted PDF** (patient details, measurements, assessment summary, model scores, SHAP factors, the full report, and the prescription exactly as the clinician edited it, marked DRAFT until approved). A sample is in `reports/sample_report_patient_A.pdf`.
+3. **Assessment.** Calculated BMI, the hypertension assessment, the diabetes assessment (with the score from every model), and the NLP extraction review, where the clinician can verify the extracted features and re-run the assessment. Also Explainable AI (**LIME**: the rules that raised or lowered this patient's diabetes score, shown as bars), an **editable prescription** (change medicine, dose, frequency, timing and duration, add or remove medicines, edit advice and investigations) with a **follow-up** section (review interval, next-visit date and instructions for the patient), and the **LLM clinical report in text form**, which can be copied, downloaded as .txt, or **downloaded as a formatted PDF** (patient details, doctor, measurements, assessment summary, model scores, LIME factors, follow-up, the full report, and the prescription exactly as the clinician edited it, marked DRAFT until approved). A sample is in `reports/sample_report_patient_A.pdf`.
+
+4. **My activity** (a separate box below the workspace). It shows how many patients the selected doctor has seen and how many prescriptions they have approved, by day (last 14 days), by week (last 8 weeks) and by month (last 6 months). A patient counts as seen when an assessment completes. A prescription counts when the doctor approves it, either by printing it or by downloading the PDF with approval ticked. Each patient counts once per doctor per day. The log is kept in `data/activity.db` (SQLite, not committed).
 
 ## Models (all mandatory ones are included)
 | Model | Data |
@@ -55,6 +58,8 @@ src/llm.py             LLM extraction + clinician report
 src/inference.py       end-to-end assessment logic
 src/prescription.py    formulary-checked prescription drafting
 src/report_pdf.py      PDF export of the report
+src/doctors.py         mock doctor directory (selection page)
+src/activity.py        per-doctor activity log and day/week/month summary
 src/train.py           training + evaluation
 ```
 

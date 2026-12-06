@@ -4,7 +4,8 @@ build_pdf(patient, result, rx, prescriber) -> bytes
   patient    : dict from the screening form (patient_id, patient_name, age, sex, ...)
   result     : the dict returned by inference.assess()
   rx         : the prescription as the clinician left it in the GUI (items may have been removed)
-  prescriber : {"name": str, "approved": bool}
+  prescriber : {"name": str, "doctor_id": str, "approved": bool}
+  rx may carry "follow_up": {"interval": str, "date": "YYYY-MM-DD", "instructions": str}
 """
 import io
 import os
@@ -180,9 +181,12 @@ def build_pdf(patient: dict, result: dict, rx: dict | None = None, prescriber: d
               _p(f"Diabetes & hypertension screening · generated {date.today().isoformat()}", S["sub"]),
               Spacer(1, 6)]
     sex = val.get("sex") or patient.get("sex") or "Not recorded"
+    fu = (rx or {}).get("follow_up") or {}
+    fu_text = " · ".join(x for x in (fu.get("interval"), fu.get("date")) if x) or patient.get("follow_up") or "-"
     pid = [["Patient name", patient.get("patient_name") or "-", "Patient ID", patient.get("patient_id") or "-"],
            ["Age", f"{_n(v.get('age') or patient.get('age'))} years", "Sex", str(sex).capitalize()],
-           ["Screening date", patient.get("screening_date") or date.today().isoformat(), "Follow-up", patient.get("follow_up") or "-"]]
+           ["Screening date", patient.get("screening_date") or date.today().isoformat(), "Follow-up", fu_text],
+           ["Doctor", prescriber.get("name") or "-", "Doctor ID", prescriber.get("doctor_id") or "-"]]
     t = _table([[_p(a, S["small"]), _p(b, S["cellb"]), _p(c, S["small"]), _p(d, S["cellb"])] for a, b, c, d in pid],
                [W * .17, W * .33, W * .17, W * .33], header=False)
     t.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, LINE), ("LEFTPADDING", (0, 0), (-1, -1), 6),
@@ -229,13 +233,13 @@ def build_pdf(patient: dict, result: dict, rx: dict | None = None, prescriber: d
         story += [Paragraph("Diabetes model scores", S["h2"]), _table(rows, [W * .5, W * .2, W * .3])]
 
     # ---- explainability
-    shap = (result.get("explainability") or {}).get("shap")
-    if shap:
-        rows = [["Feature (value)", "SHAP contribution", "Effect"]]
-        for s in shap[:8]:
-            c = s.get("contribution", 0)
-            rows.append([f"{s.get('feature')} ({_n(s.get('value'))})", f"{c:+.3f}", "raises risk" if c > 0 else "lowers risk"])
-        story += [Paragraph("Key contributing factors (SHAP)", S["h2"]), _table(rows, [W * .56, W * .2, W * .24])]
+    lime = (result.get("explainability") or {}).get("lime")
+    if lime:
+        rows = [["LIME rule (this patient)", "Weight", "Effect"]]
+        for r in lime[:8]:
+            w = r.get("weight", 0)
+            rows.append([r.get("rule"), f"{w:+.3f}", "raises risk" if w > 0 else "lowers risk"])
+        story += [Paragraph("Key contributing factors (LIME)", S["h2"]), _table(rows, [W * .56, W * .2, W * .24])]
 
     # ---- warnings / data-quality issues
     issues = [i for i in val.get("issues", []) if i.get("level") in ("error", "missing")]
@@ -278,11 +282,17 @@ def build_pdf(patient: dict, result: dict, rx: dict | None = None, prescriber: d
         if rx.get(key):
             story.append(Paragraph(title, S["h3"]))
             story += [_p(f"• {x}", S["body"]) for x in rx[key]]
-    if rx.get("review_after"):
+    if fu.get("date") or fu.get("interval") or fu.get("instructions"):
+        story.append(Paragraph("Follow-up", S["h3"]))
+        when = " · ".join(x for x in (fu.get("interval"), fu.get("date") and f"next visit {fu['date']}") if x)
+        if when:
+            story.append(_p(when, S["body"]))
+        story += [_p(f"• {x}", S["body"]) for x in (fu.get("instructions") or "").splitlines() if x.strip()]
+    elif rx.get("review_after"):
         story.append(_p(f"Review after: {rx['review_after']}", S["body"]))
 
     sig = [Spacer(1, 22), _p("Signature: ______________________________", S["body"]),
-           _p(prescriber.get("name") or "Prescriber name and registration number: ____________________", S["body"])]
+           _p(" · ".join(x for x in (prescriber.get("name"), prescriber.get("doctor_id")) if x) or "Prescriber name and registration number: ____________________", S["body"])]
     story.append(KeepTogether(sig))
 
     buf = io.BytesIO()

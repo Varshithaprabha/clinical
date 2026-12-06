@@ -103,17 +103,55 @@
   .hidden{display:none}
   .err{color:#b3261e;font-size:15px;margin-top:10px}
   @media (max-width:700px){.grid2,.btns{grid-template-columns:1fr}.shap-row{grid-template-columns:130px 1fr 54px}}
+  /* doctor selection + header chip */
+  .doc-chip{display:flex;align-items:center;gap:10px;font-size:14px;color:#e4eef0}
+  .doc-chip b{color:#fff;font-size:15px}
+  .doc-chip button{background:transparent;border:1px solid #6f9aa3;color:#fff;border-radius:14px;height:28px;padding:0 12px;font-size:13px}
+  .doc-card{max-width:520px;margin:30px auto 20px;text-align:left}
+  .doc-card .id-box{height:50px;border:1px solid var(--line);border-radius:26px;padding:0 22px;display:flex;align-items:center;font-size:18px;background:#f8faf9;color:var(--muted)}
+  /* editable prescription */
+  table.rx-edit input,table.rx-edit select{width:100%;height:34px;border:1px solid var(--line);border-radius:6px;padding:0 8px;font-size:14px;font-family:inherit;background:#fff}
+  table.rx-edit td{vertical-align:top}
+  .rx-del{border:1px solid var(--line);background:#fff;border-radius:6px;width:30px;height:34px;color:#a33}
+  .fu-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+  .fu-grid input[type=date],.fu-grid select{width:100%;height:42px;border:1px solid var(--line);border-radius:8px;padding:0 12px;font-size:16px;font-family:inherit;background:#fff}
+  textarea.rx-ta{min-height:64px;font-size:15px}
+  /* LIME bars */
+  .lime-row{display:grid;grid-template-columns:minmax(180px,300px) 1fr 64px;align-items:center;gap:8px;font-size:14px;margin:6px 0}
+  /* doctor activity */
+  .act-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0 14px}
+  .act-tile{border:1px solid #e6e6e6;border-radius:8px;padding:10px 12px;background:#fafcfb}
+  .act-tile .n{font-size:22px;font-weight:700}
+  .tabs{display:inline-flex;border:1px solid var(--line);border-radius:18px;overflow:hidden}
+  .tabs button{border:none;background:#fff;height:32px;padding:0 16px;font-size:14px;color:#444}
+  .tabs button.on{background:var(--teal);color:#fff}
+  .act-bar{height:8px;border-radius:4px;background:var(--green-soft);display:inline-block;vertical-align:middle;margin-left:6px}
+  @media (max-width:700px){.act-tiles,.fu-grid{grid-template-columns:1fr}.lime-row{grid-template-columns:130px 1fr 54px}}
 </style>
 </head>
 <body>
 <div class="shell">
   <header>
     <div><h1>Clinician Workspace</h1><p>Patient screening and clinical entry</p></div>
+    <div class="doc-chip hidden" id="doc_chip"><span>Signed in as <b id="doc_chip_name"></b> · <span id="doc_chip_id"></span></span><button id="switch_doc">Switch doctor</button></div>
     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="stethoscope"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>
   </header>
 
   <div class="content">
-    <div class="stepper" id="stepper">
+    <!-- ===================== STEP 0 : DOCTOR SELECTION ===================== -->
+    <section id="step0" class="hidden">
+      <div class="doc-card">
+        <h2 style="font-size:22px;margin:0 0 6px">Select doctor</h2>
+        <p class="small" style="margin:0 0 18px">Choose your name to open the workspace. These are mock doctor profiles for the demo – there is no password.</p>
+        <div class="field"><label for="doc_select">Doctor name</label>
+          <select id="doc_select" class="pill-select empty"><option value="">Loading doctors…</option></select></div>
+        <div class="field"><label>Doctor ID</label><div class="id-box" id="doc_id_box">—</div></div>
+        <div class="small" id="doc_spec" style="min-height:18px;margin-bottom:12px"></div>
+        <button class="btn btn-dark" id="enter_ws" style="width:100%" disabled>Enter workspace &nbsp;→</button>
+      </div>
+    </section>
+
+    <div class="stepper hidden" id="stepper">
       <div data-step="1"><div class="bar"></div><div class="lbl">01 · Screening</div></div>
       <div data-step="2"><div class="bar"></div><div class="lbl">02 · AI processing</div></div>
       <div data-step="3"><div class="bar"></div><div class="lbl">03 · Assessment</div></div>
@@ -260,25 +298,45 @@
         <div style="margin-top:12px"><button class="btn btn-dark btn-small" id="reassess">Apply verification &amp; re-assess</button></div>
       </div>
 
-      <div class="acard"><h4>Explainable AI</h4>
-        <p class="small">SHAP: how each input pushed the hybrid XGBoost diabetes score up (orange) or down (green) for this patient.</p>
-        <div id="a_shap"></div>
-        <p class="small" style="margin-top:14px">LIME: local rules that explain this prediction.</p>
+      <div class="acard"><h4>Explainable AI (LIME)</h4>
+        <p class="small">LIME fits a simple local model around this patient to show which conditions pushed the hybrid XGBoost diabetes score
+          up (orange) or down (green). Longer bars mattered more.</p>
         <div id="a_lime"></div>
+        <p class="small" id="a_lime_meta" style="margin-top:8px"></p>
       </div>
 
       <div class="acard"><h4>Prescription</h4>
-        <span class="badge b-warn">Draft – requires clinician review and signature</span>
+        <span class="badge b-warn" id="rx_badge">Draft – requires clinician review and signature</span>
         <p class="small" id="rx_src"></p>
-        <table class="mt" id="rx_table"></table>
-        <div id="rx_warn"></div>
+        <p class="small" style="margin:4px 0 0">Every field below can be edited. Add, change or remove medicines before approving.</p>
+        <table class="mt rx-edit" id="rx_table"></table>
+        <button class="btn btn-light btn-small" id="rx_add" style="margin-top:8px">+ Add medicine</button>
+        <div id="rx_warn" style="margin-top:8px"></div>
+        <div class="field" style="margin-top:12px"><label for="rx_advice">Advice <span class="small" style="font-weight:400">(one per line)</span></label>
+          <textarea id="rx_advice" class="rx-ta"></textarea></div>
+        <div class="field"><label for="rx_invest">Investigations <span class="small" style="font-weight:400">(one per line)</span></label>
+          <textarea id="rx_invest" class="rx-ta"></textarea></div>
         <div id="rx_more"></div>
+
+        <h4 style="margin:16px 0 8px">Follow-up</h4>
+        <div class="fu-grid">
+          <div class="field"><label for="fu_interval">Review after</label>
+            <select id="fu_interval">
+              <option value="1 week">1 week</option><option value="2 weeks">2 weeks</option><option value="1 month">1 month</option>
+              <option value="3 months">3 months</option><option value="6 months">6 months</option><option value="custom">Other – pick a date</option>
+            </select></div>
+          <div class="field"><label for="fu_date">Next visit date</label><input type="date" id="fu_date"></div>
+        </div>
+        <div class="field"><label for="fu_instr">Follow-up instructions for the patient <span class="small" style="font-weight:400">(one per line)</span></label>
+          <textarea id="fu_instr" class="rx-ta" placeholder="e.g. Bring fasting glucose and HbA1c reports&#10;Check BP at home twice a week and keep a log&#10;Come earlier if dizziness, chest pain or very high sugar readings"></textarea></div>
+
         <div class="verify" style="grid-template-columns:auto 1fr">
           <input type="checkbox" id="rx_ok" style="width:18px;height:18px">
           <label for="rx_ok" style="margin:0;font-weight:500">I have reviewed this prescription and take clinical responsibility for it</label>
         </div>
-        <div class="field" style="margin-top:10px"><input type="text" id="rx_doctor" placeholder="Prescriber name and registration number"></div>
+        <div class="field" style="margin-top:10px"><label for="rx_doctor">Prescriber</label><input type="text" id="rx_doctor" readonly></div>
         <button class="btn btn-dark btn-small" id="rx_print" disabled>Approve &amp; print prescription</button>
+        <span class="small" id="rx_msg" style="margin-left:8px"></span>
       </div>
 
       <div class="acard"><h4>Clinical assessment report</h4>
@@ -300,11 +358,27 @@
   </div>
 </div>
 
+<!-- ===================== DOCTOR ACTIVITY (separate box) ===================== -->
+<div class="shell hidden" id="activity_box">
+  <div class="content">
+    <div class="row-title" style="margin-top:4px"><h2>My activity – <span id="act_doc"></span></h2>
+      <div class="tabs" id="act_tabs"><button data-p="day" class="on">Day-wise</button><button data-p="week">Week-wise</button><button data-p="month">Month-wise</button></div></div>
+    <p class="small" style="margin:0">Patients seen = assessments completed. Prescriptions = prescriptions approved. Each patient is counted once per day.</p>
+    <div class="act-tiles">
+      <div class="act-tile"><div class="small">Today</div><div class="n" id="act_today">0</div><div class="small" id="act_today_rx"></div></div>
+      <div class="act-tile"><div class="small">This week</div><div class="n" id="act_week">0</div><div class="small" id="act_week_rx"></div></div>
+      <div class="act-tile"><div class="small">This month</div><div class="n" id="act_month">0</div><div class="small" id="act_month_rx"></div></div>
+    </div>
+    <table class="mt" id="act_table"></table>
+  </div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 const FIELDS = ["patient_id","patient_name","sex","pregnancy","allergies","fbs","hba1c","egfr","age","weight","height","bp","grbs","complaints","existing_illness",
                 "medications","family_history","vision","lower_limbs","advice","follow_up"];
 let RESULT = null;
+let DOCTOR = null, DOCTORS = [];
 
 const MODULES = [
   {key:"validation", icon:'<path d="M9 4h6v3H9z"/><rect x="5" y="5" width="14" height="16" rx="2"/><path d="m9 14 2 2 4-4"/>',
@@ -318,7 +392,7 @@ const MODULES = [
   {key:"models", icon:'<path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/>',
    t:"Diabetes and hypertension models", d:"LR, DT, RF, SVM, XGBoost, TF-IDF+SVM, BioBERT, Hybrid XGBoost"},
   {key:"report", icon:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>',
-   t:"Explainability, prescription and report", d:"SHAP, LIME, draft prescription (formulary-checked) and LLM clinician report"},
+   t:"Explainability, prescription and report", d:"LIME, draft prescription (formulary-checked) and LLM clinician report"},
 ];
 
 function today(){return new Date().toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"});}
@@ -333,7 +407,9 @@ function syncSex(){
 }
 
 function setStep(n){
-  [1,2,3].forEach(i=>$("step"+i).classList.toggle("hidden",i!==n));
+  [0,1,2,3].forEach(i=>$("step"+i).classList.toggle("hidden",i!==n));
+  $("stepper").classList.toggle("hidden",n===0);
+  $("activity_box").classList.toggle("hidden",n===0||!DOCTOR);
   document.querySelectorAll("#stepper > div").forEach(el=>{
     const s=+el.dataset.step; el.className = s===n?"active":(s<n?"done":"");});
   window.scrollTo({top:0,behavior:"smooth"});
@@ -415,11 +491,12 @@ $("p_meas").textContent=`${countMeasurements()} / 4`;
   const state={}; MODULES.forEach(m=>state[m.key]={s:"Planned"}); renderModules(state);
   let i=0; const timer=setInterval(()=>{ if(i<MODULES.length){ state[MODULES[i].key]={s:"Running"}; renderModules(state); i++; } },700);
   try{
-    const res=await fetch("/api/assess",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({form,overrides})});
+    const res=await fetch("/api/assess",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({form,overrides,doctor_id:DOCTOR&&DOCTOR.id})});
     const data=await res.json(); clearInterval(timer);
     if(!res.ok||data.error) throw new Error(data.error||res.statusText);
     RESULT=data; fillModules(state,data); renderModules(state);
     $("to_assessment").disabled=false;
+    loadActivity();
     localStorage.setItem("cw_seq", String(parseInt((form.patient_id.match(/(\d+)$/)||[0,0])[1])||0));
     localStorage.removeItem("cw_draft");
   }catch(e){
@@ -491,17 +568,17 @@ function renderAssessment(d){
     const v=F[k]; const sel=x=>(v===x||(x===null&&v==null))?"selected":"";
     return `<span>${nice(k)}</span><select data-k="${k}"><option value="1" ${sel(1)}>Yes</option><option value="0" ${sel(0)}>No</option><option value="" ${v==null?"selected":""}>Unknown</option></select>`;}).join("");
 
-  // SHAP / LIME
+  // LIME
   const ex=d.explainability||{};
-  if(ex.shap){
-    const mx=Math.max(...ex.shap.map(s=>Math.abs(s.contribution)),1e-6);
-    $("a_shap").innerHTML=ex.shap.map(s=>{const w=Math.abs(s.contribution)/mx*50; const pos=s.contribution>0;
-      return `<div class="shap-row"><span>${esc(s.feature)} <span class="small">(${esc(s.value)})</span></span>
-        <div class="shap-track"><div class="mid"></div><div class="shap-bar ${pos?"pos":"neg"}" style="${pos?`left:50%`:`left:${50-w}%`};width:${w}%"></div></div>
-        <span class="small">${s.contribution>0?"+":""}${s.contribution.toFixed(3)}</span></div>`;}).join("");
-  } else $("a_shap").innerHTML=`<div class="small">${esc(ex.note||ex.shap_error||"Not available")}</div>`;
-  $("a_lime").innerHTML=ex.lime? ex.lime.map(l=>`<div class="issue">${l.weight>0?"▲":"▼"} ${esc(l.rule)} <span class="small">(${l.weight>0?"+":""}${l.weight.toFixed(3)})</span></div>`).join("")
-                               : `<div class="small">${esc(ex.note||ex.lime_error||"Not available")}</div>`;
+  if(ex.lime&&ex.lime.length){
+    const mx=Math.max(...ex.lime.map(l=>Math.abs(l.weight)),1e-6);
+    $("a_lime").innerHTML=ex.lime.map(l=>{const w=Math.abs(l.weight)/mx*50, pos=l.weight>0;
+      return `<div class="lime-row"><span>${esc(l.rule)}</span>
+        <div class="shap-track"><div class="mid"></div><div class="shap-bar ${pos?"pos":"neg"}" style="${pos?"left:50%":`left:${50-w}%`};width:${w}%"></div></div>
+        <span class="small">${pos?"+":""}${l.weight.toFixed(3)}</span></div>`;}).join("");
+    $("a_lime_meta").textContent=ex.lime_local_prediction!=null
+      ? `LIME local estimate ${ex.lime_local_prediction.toFixed(3)} vs model score ${d.diabetes.hybrid_score} · local fit R² ${ex.lime_fit_r2}. Missing inputs were set to typical values only for this explanation.`:"";
+  } else { $("a_lime").innerHTML=`<div class="small">${esc(ex.note||ex.lime_error||"Not available")}</div>`; $("a_lime_meta").textContent=""; }
 
   renderRx(d.prescription);
   $("a_report_src").textContent=d.report.source; $("a_report_src").className="badge "+(d.report.source.startsWith("LLM")?"b-ok":"b-amb");
@@ -509,38 +586,96 @@ function renderAssessment(d){
 }
 
 let RX=null;
+const FREQ={"1-0-0":"once daily, morning","0-0-1":"once daily, night","1-0-1":"twice daily","1-1-1":"three times daily","0-1-0":"once daily, afternoon","SOS":"when required"};
+const lines=t=>t.split("\n").map(x=>x.trim()).filter(Boolean);
+function isoPlus(interval){
+  const d=new Date(), m=/^(\d+)\s*(day|week|month)/i.exec(interval||""); if(!m) return "";
+  const n=+m[1], u=m[2].toLowerCase(); if(u==="day")d.setDate(d.getDate()+n); else if(u==="week")d.setDate(d.getDate()+7*n); else d.setMonth(d.getMonth()+n);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;  // local date, not UTC
+}
 function renderRx(rx){
-  RX=JSON.parse(JSON.stringify(rx)); $("rx_ok").checked=false; $("rx_print").disabled=true;
-  $("rx_src").textContent="Source: "+rx.source+" · Review after: "+rx.review_after;
+  RX=JSON.parse(JSON.stringify(rx)); $("rx_ok").checked=false; rxGate(); $("rx_msg").textContent="";
+  $("rx_src").textContent="Source: "+rx.source;
   drawRx();
   $("rx_warn").innerHTML=(rx.warnings||[]).map(w=>`<div class="issue error">⚠ ${esc(w)}</div>`).join("")+
     (rx.removed_by_safety_check||[]).map(w=>`<div class="issue missing">✕ Removed by safety check – ${esc(w)}</div>`).join("");
-  const list=(t,a)=>a&&a.length?`<p><b>${t}</b></p><ul style="margin:4px 0 0 18px;font-size:14px">${a.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
-  $("rx_more").innerHTML=list("Advice",rx.non_drug_advice)+list("Investigations",rx.investigations)+list("Notes for prescriber",rx.notes_for_prescriber);
+  $("rx_advice").value=(rx.non_drug_advice||[]).join("\n");
+  $("rx_invest").value=(rx.investigations||[]).join("\n");
+  const n=rx.notes_for_prescriber||[];
+  $("rx_more").innerHTML=n.length?`<p><b>Notes for prescriber</b></p><ul style="margin:4px 0 0 18px;font-size:14px">${n.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
+  // follow-up: AI suggestion as the default interval, the clinician's own field-13 text as instructions
+  const opts=[...$("fu_interval").options].map(o=>o.value), ra=(rx.review_after||"").trim().toLowerCase();
+  $("fu_interval").value=opts.includes(ra)?ra:(ra?"custom":"2 weeks");
+  $("fu_date").value=isoPlus($("fu_interval").value==="custom"?ra:$("fu_interval").value);
+  $("fu_instr").value=$("follow_up").value.trim();
+  syncRx();
 }
 function drawRx(){
-  $("rx_table").innerHTML=`<tr><th>#</th><th>Medicine</th><th>Dose</th><th>Frequency</th><th>When</th><th>Duration</th><th>Status</th><th></th></tr>`+
-    (RX.items.length?RX.items.map((it,i)=>it.action==="continue"
-      ? `<tr><td>${i+1}</td><td colspan="5">${esc(it.drug)} <span class="small">– continue as before</span></td><td><span class="badge b-gray">continue</span></td><td><button class="btn-light" data-del="${i}" title="Remove">✕</button></td></tr>`
-      : `<tr><td>${i+1}</td><td><b>Tab ${esc(it.drug)}</b><div class="small">${esc(it.indication||"")}</div></td><td>${esc(it.dose)}</td>
-         <td>${esc(it.pattern)}<div class="small">${esc(it.frequency_text)}</div></td><td>${esc(it.timing||"")}</td><td>${esc(it.duration||"")}</td>
-         <td><span class="badge b-blue">new</span></td><td><button class="btn-light" data-del="${i}" title="Remove">✕</button></td></tr>`).join("")
-     : `<tr><td colspan="8" class="small">No medication prescribed at this visit.</td></tr>`);
-  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{RX.items.splice(+b.dataset.del,1);drawRx();});
+  const head=`<tr><th>#</th><th>Medicine</th><th>Dose</th><th>Frequency</th><th>When</th><th>Duration</th><th>Status</th><th></th></tr>`;
+  const fopt=v=>Object.keys(FREQ).concat(v&&!FREQ[v]?[v]:[]).map(k=>`<option value="${esc(k)}" ${k===v?"selected":""}>${esc(k)}</option>`).join("");
+  $("rx_table").innerHTML=head+(RX.items.length?RX.items.map((it,i)=>it.action==="continue"
+    ? `<tr><td>${i+1}</td><td colspan="5"><input data-i="${i}" data-f="drug" value="${esc(it.drug)}"><div class="small">continue as before</div></td>
+         <td><span class="badge b-gray">continue</span></td><td><button class="rx-del" data-del="${i}" title="Remove">✕</button></td></tr>`
+    : `<tr><td>${i+1}</td><td><input data-i="${i}" data-f="drug" value="${esc(it.drug)}" placeholder="Medicine"><div class="small">${esc(nice(it.indication||""))}</div></td>
+         <td><input data-i="${i}" data-f="dose" value="${esc(it.dose)}" placeholder="500 mg"></td>
+         <td><select data-i="${i}" data-f="pattern">${fopt(it.pattern)}</select></td>
+         <td><input data-i="${i}" data-f="timing" value="${esc(it.timing)}" placeholder="after food"></td>
+         <td><input data-i="${i}" data-f="duration" value="${esc(it.duration)}" placeholder="30 days"></td>
+         <td><span class="badge ${it.edited?"b-amb":"b-blue"}">${it.edited?"edited":"new"}</span></td><td><button class="rx-del" data-del="${i}" title="Remove">✕</button></td></tr>`).join("")
+    : `<tr><td colspan="8" class="small">No medication prescribed at this visit.</td></tr>`);
+  document.querySelectorAll("#rx_table [data-f]").forEach(el=>el.oninput=el.onchange=()=>{
+    const it=RX.items[+el.dataset.i]; it[el.dataset.f]=el.value;
+    if(el.dataset.f==="pattern") it.frequency_text=FREQ[el.value]||el.value;
+    if(!it.edited&&it.action!=="continue"){it.edited=true; const b=el.closest("tr").querySelector(".badge"); b.className="badge b-amb"; b.textContent="edited";}
+    rxChanged();
+  });
+  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{RX.items.splice(+b.dataset.del,1);drawRx();rxChanged();});
 }
-const rxGate=()=>{$("rx_print").disabled=!($("rx_ok").checked&&$("rx_doctor").value.trim());};
-$("rx_ok").onchange=rxGate; $("rx_doctor").oninput=rxGate;
+// any edit after approval withdraws the approval, so what gets printed is always what was reviewed
+function rxChanged(){ if($("rx_ok").checked){$("rx_ok").checked=false; $("rx_msg").textContent="Prescription changed – please review and approve again.";} rxGate(); }
+function syncRx(){
+  RX.non_drug_advice=lines($("rx_advice").value); RX.investigations=lines($("rx_invest").value);
+  const iv=$("fu_interval").value;
+  RX.follow_up={interval:iv==="custom"?"":iv, date:$("fu_date").value, instructions:$("fu_instr").value.trim()};
+  RX.review_after=RX.follow_up.interval||(RX.follow_up.date?`on ${RX.follow_up.date}`:RX.review_after);
+}
+$("rx_add").onclick=()=>{RX.items.push({action:"new",drug:"",dose:"",pattern:"1-0-0",frequency_text:FREQ["1-0-0"],timing:"after food",duration:"30 days",indication:"added by clinician",edited:true});drawRx();rxChanged();
+  const ins=document.querySelectorAll('#rx_table [data-f="drug"]'); ins[ins.length-1].focus();};
+["rx_advice","rx_invest","fu_instr","fu_date"].forEach(k=>$(k).addEventListener("input",()=>{syncRx();rxChanged();}));
+$("fu_interval").onchange=()=>{const v=$("fu_interval").value; if(v!=="custom")$("fu_date").value=isoPlus(v); syncRx(); rxChanged();};
+$("fu_date").addEventListener("change",()=>{$("fu_interval").value="custom"; syncRx(); rxChanged();});
+function rxGate(){
+  const empty=RX&&RX.items.some(it=>!String(it.drug||"").trim());
+  $("rx_print").disabled=!($("rx_ok").checked&&$("rx_doctor").value.trim())||empty;
+  if(empty&&$("rx_ok").checked) $("rx_msg").textContent="Fill in or remove the empty medicine row.";
+}
+$("rx_ok").onchange=()=>{ if($("rx_ok").checked) $("rx_msg").textContent=""; rxGate(); };
+async function logPrescription(){
+  try{
+    const r=await fetch("/api/activity",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({doctor_id:DOCTOR.id,event:"prescription_issued",patient_id:$("patient_id").value.trim()})});
+    const j=await r.json(); if(j.summary) drawActivity(j.summary);
+  }catch(e){ console.warn("activity log failed",e); }
+}
 $("rx_print").onclick=()=>{
-  const f=readForm(), w=window.open("","_blank");
+  syncRx();
+  const f=readForm(), fu=RX.follow_up||{}, w=window.open("","_blank");
   const rows=RX.items.map((it,i)=>it.action==="continue"?`<tr><td>${i+1}</td><td colspan="4">${esc(it.drug)} – continue</td></tr>`
     :`<tr><td>${i+1}</td><td>Tab ${esc(it.drug)} ${esc(it.dose)}</td><td>${esc(it.pattern)} (${esc(it.frequency_text)})</td><td>${esc(it.timing||"")}</td><td>${esc(it.duration||"")}</td></tr>`).join("");
+  const fuLines=lines(fu.instructions||"");
   w.document.write(`<html><head><title>Prescription ${esc(f.patient_id)}</title><style>body{font-family:Segoe UI,Arial;margin:40px;color:#111}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left}table{border-collapse:collapse;width:100%}h1{font-size:44px;margin:10px 0}</style></head><body>
+    <div style="margin-bottom:10px"><b>${esc(DOCTOR.name)}</b> · ${esc(DOCTOR.specialty)} · ID ${esc(DOCTOR.id)}</div>
     <div><b>Patient:</b> ${esc(f.patient_name||"—")} &nbsp; <b>ID:</b> ${esc(f.patient_id)} &nbsp; <b>Age:</b> ${esc(f.age||"—")} &nbsp; <b>Date:</b> ${today()}</div>
     <h1>℞</h1><table><tr><th>#</th><th>Medicine</th><th>Frequency</th><th>When</th><th>Duration</th></tr>${rows||'<tr><td colspan=5>No medication</td></tr>'}</table>
     ${RX.non_drug_advice&&RX.non_drug_advice.length?`<p><b>Advice:</b> ${RX.non_drug_advice.map(esc).join("; ")}</p>`:""}
-    <p><b>Investigations:</b> ${(RX.investigations||[]).map(esc).join("; ")}</p><p><b>Review after:</b> ${esc(RX.review_after)}</p>
+    ${RX.investigations&&RX.investigations.length?`<p><b>Investigations:</b> ${RX.investigations.map(esc).join("; ")}</p>`:""}
+    <p><b>Follow-up:</b> ${esc(fu.interval||"")}${fu.date?` – next visit on <b>${esc(new Date(fu.date+"T00:00").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}))}</b>`:""}</p>
+    ${fuLines.length?`<ul>${fuLines.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
     <p style="margin-top:50px">Signature: ____________________<br>${esc($("rx_doctor").value)}</p></body></html>`);
   w.document.close(); w.print();
+  $("rx_badge").className="badge b-ok"; $("rx_badge").textContent="Approved by "+DOCTOR.name;
+  $("rx_msg").textContent="Prescription approved and logged to your activity.";
+  logPrescription();
 };
 
 $("reassess").onclick=()=>{
@@ -558,12 +693,13 @@ $("dl_pdf").onclick=async()=>{
   btn.disabled=true; msg.textContent="Generating PDF…";
   try{
     const r=await fetch("/api/report.pdf",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({patient:{...f,screening_date:today()},result:RESULT,rx:RX,
-        prescriber:{name:$("rx_doctor").value.trim(),approved:$("rx_ok").checked}})});
+      body:JSON.stringify({patient:{...f,screening_date:today()},result:RESULT,rx:(syncRx(),RX),
+        prescriber:{name:DOCTOR.name,doctor_id:DOCTOR.id,approved:$("rx_ok").checked}})});
     if(!r.ok){const e=await r.json().catch(()=>({})); throw new Error(e.error||r.statusText);}
     const a=document.createElement("a"); a.href=URL.createObjectURL(await r.blob());
     a.download=`${f.patient_id||"assessment"}_report.pdf`; document.body.appendChild(a); a.click(); a.remove();
-    msg.textContent=$("rx_ok").checked&&$("rx_doctor").value.trim()?"PDF downloaded (prescription approved).":"PDF downloaded – prescription marked DRAFT until you approve it above.";
+    msg.textContent=$("rx_ok").checked?"PDF downloaded (prescription approved).":"PDF downloaded – prescription marked DRAFT until you approve it above.";
+    if($("rx_ok").checked) loadActivity();
   }catch(err){ msg.textContent="PDF failed: "+err.message; }
   finally{ btn.disabled=false; }
 };
@@ -571,13 +707,60 @@ $("back_proc").onclick=()=>setStep(2);
 $("new_patient").onclick=()=>{FIELDS.forEach(k=>$(k).value="");$("age_top").value="";RESULT=null;$("patient_id").value=nextId();
   updateBMI(); syncSex(); const s=$("record_status"); s.textContent="New record"; s.className="badge b-gray"; setStep(1);};
 
+// ---------- doctor selection (mock profiles, no login)
+async function initDoctors(){
+  try{ DOCTORS=await (await fetch("/api/doctors")).json(); }catch(e){ DOCTORS=[]; }
+  $("doc_select").innerHTML=`<option value="">Select your name</option>`+DOCTORS.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} – ${esc(d.specialty)}</option>`).join("");
+  const saved=DOCTORS.find(d=>d.id===sessionStorage.getItem("cw_doctor"));
+  if(saved) enterWorkspace(saved); else setStep(0);
+}
+$("doc_select").onchange=()=>{
+  const d=DOCTORS.find(x=>x.id===$("doc_select").value);
+  $("doc_select").classList.toggle("empty",!d);
+  $("doc_id_box").textContent=d?d.id:"—"; $("doc_id_box").style.color=d?"var(--ink)":"";
+  $("doc_spec").textContent=d?d.specialty:""; $("enter_ws").disabled=!d;
+};
+$("enter_ws").onclick=()=>{const d=DOCTORS.find(x=>x.id===$("doc_select").value); if(d) enterWorkspace(d);};
+function enterWorkspace(d){
+  DOCTOR=d; sessionStorage.setItem("cw_doctor",d.id);
+  $("doc_chip_name").textContent=d.name; $("doc_chip_id").textContent=d.id; $("doc_chip").classList.remove("hidden");
+  $("rx_doctor").value=`${d.name} · ${d.specialty} · ID ${d.id}`;
+  $("act_doc").textContent=d.name;
+  setStep(1); loadActivity();
+}
+$("switch_doc").onclick=()=>{
+  DOCTOR=null; sessionStorage.removeItem("cw_doctor"); $("doc_chip").classList.add("hidden");
+  $("doc_select").value=""; $("doc_select").onchange(); setStep(0);
+};
+
+// ---------- doctor activity: day / week / month
+let ACT=null, ACT_P="day";
+async function loadActivity(){
+  if(!DOCTOR) return;
+  try{ const r=await fetch("/api/activity/"+encodeURIComponent(DOCTOR.id)); if(r.ok) drawActivity(await r.json()); }catch(e){ console.warn(e); }
+}
+function drawActivity(a){
+  if(a) ACT=a; if(!ACT) return;
+  const rxTxt=x=>`${x.prescriptions} prescription${x.prescriptions===1?"":"s"}`;
+  $("act_today").textContent=`${ACT.today.patients} patient${ACT.today.patients===1?"":"s"}`; $("act_today_rx").textContent=rxTxt(ACT.today);
+  $("act_week").textContent=`${ACT.this_week.patients} patient${ACT.this_week.patients===1?"":"s"}`; $("act_week_rx").textContent=rxTxt(ACT.this_week);
+  $("act_month").textContent=`${ACT.this_month.patients} patient${ACT.this_month.patients===1?"":"s"}`; $("act_month_rx").textContent=rxTxt(ACT.this_month);
+  const rows=ACT[ACT_P], mx=Math.max(1,...rows.map(r=>Math.max(r.patients,r.prescriptions)));
+  const col={day:"Day",week:"Week (Mon – Sun)",month:"Month"}[ACT_P];
+  $("act_table").innerHTML=`<tr><th>${col}</th><th>Patients seen</th><th>Prescriptions given</th></tr>`+rows.map(r=>
+    `<tr><td>${esc(r.label)}</td><td>${r.patients}<span class="act-bar" style="width:${r.patients/mx*120}px"></span></td>
+     <td>${r.prescriptions}<span class="act-bar" style="background:#d8b4a6;width:${r.prescriptions/mx*120}px"></span></td></tr>`).join("");
+}
+document.querySelectorAll("#act_tabs button").forEach(b=>b.onclick=()=>{
+  ACT_P=b.dataset.p; document.querySelectorAll("#act_tabs button").forEach(x=>x.classList.toggle("on",x===b)); drawActivity();});
+
 // ---------- init
 $("screen_date").textContent="Screening date: "+today();
 const draft=localStorage.getItem("cw_draft");
 if(draft){writeForm(JSON.parse(draft)); const s=$("record_status"); s.textContent="Draft restored"; s.className="badge b-gray";}
 if(!$("patient_id").value) $("patient_id").value=nextId();
 syncSex();
-setStep(1);
+initDoctors();
 </script>
 </body>
 </html>
