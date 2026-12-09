@@ -72,7 +72,7 @@ def main():
         return
     rng = random.Random(a.seed)
     now = datetime.now()
-    docs = [d["id"] for d in doctors.DOCTORS]
+    docs = [d["id"] for d in doctors.list_active()]
     for i in range(1, a.n + 1):
         form = patient(rng, i)
         when = now - timedelta(days=rng.triangular(0, 90, 0), hours=rng.uniform(0, 8))  # more recent visits are more common

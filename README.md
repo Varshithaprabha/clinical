@@ -16,7 +16,7 @@ The patient name and ID are never sent to the LLM.
 ## GUI (as specified in Updates.docx)
 Everything happens on **one screen**: the patient bar at the top (New patient, Save draft, Assess or Ctrl+Enter), the entry form on the left and the results on the right (tabs: Summary, Notes review, Prescription, Report, My activity). If a detail is edited after assessing, the results side says so and offers Re-assess. The numbered steps below describe the content; they are no longer separate pages.
 
-0. **Doctor selection.** The first page lists mock doctors (name, specialty and ID, defined in `src/doctors.py`). Pick one and click *Enter workspace*. There is no login. The chosen doctor appears in the header, with *Switch doctor*, and is used as the prescriber.
+0. **Doctor selection.** The first page lists doctors (name, specialty and ID), seeded with mock profiles and kept in `data/clinic.db`. *Manage doctors* on the same page adds a doctor (a new ID is assigned) or removes one (they can no longer sign in, but their name stays on patients they already assessed). Pick one and click *Open workspace*. There is no login. The chosen doctor appears in the header, with *Switch doctor*, and is used as the prescriber.
 1. **Screening.** Patient identification, then fields 01–13: personal history, medications, family history, measurements with automatic BMI, vision, lower limbs, advice and follow-up. Also Save draft and Continue to processing.
    - **Added fields:**
      - Sex. When filled in, it overrides the notes; if the two disagree, a warning is shown.
@@ -65,7 +65,7 @@ src/llm.py             LLM extraction + clinician report
 src/inference.py       end-to-end assessment logic
 src/prescription.py    formulary-checked prescription drafting
 src/report_pdf.py      PDF export of the report
-src/doctors.py         mock doctor directory (selection page)
+src/doctors.py         doctor directory (seeded mock profiles; add / remove from the sign-in page)
 src/activity.py        per-doctor activity log and day/week/month summary
 src/store.py           saved assessments (stable results), edited prescriptions, LLM answer cache, dashboard data
 src/explain.py         SHAP (exact TreeSHAP from XGBoost) + LIME, compared per patient; `python -m src.explain` writes reports/xai_comparison.md

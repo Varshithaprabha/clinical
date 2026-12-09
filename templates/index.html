@@ -111,6 +111,16 @@
   .tile .lbl{font-size:12.5px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:6px}
   .tile .big{font-size:22px;font-weight:600;margin:4px 0 2px}
   .tile p{margin:4px 0 0;font-size:13px;color:#3e4850}
+  .tile .lbl{font-size:13px;font-weight:600;color:#3e4850}
+  .tile .lvl{font-size:22px;font-weight:700;margin-top:4px}
+  .tile .sub2{font-size:12.5px;color:var(--muted);margin-top:2px}
+  /* whole box coloured by level: high red, moderate amber, low green, known purple, insufficient grey */
+  .tile.lv-high{background:#c62828;border-color:#b71c1c}
+  .tile.lv-moderate{background:#e08600;border-color:#c77700}
+  .tile.lv-low{background:#2e7d32;border-color:#276b2b}
+  .tile.lv-known{background:#5b3fb5;border-color:#4d3599}
+  .tile.lv-high *,.tile.lv-moderate *,.tile.lv-low *,.tile.lv-known *{color:#fff!important}
+  .tile.lv-insufficient{background:#eef0f2;border-color:#d5dadf}
   table.mt{width:100%;border-collapse:collapse;font-size:13px}
   table.mt td,table.mt th{padding:6px 6px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}
   table.mt th{color:var(--muted);font-weight:600;font-size:12.5px;background:#fafbfc}
@@ -171,6 +181,14 @@
   .login{min-height:calc(100vh - var(--topbar-h));display:flex;align-items:center;justify-content:center;padding:20px}
   .login-card{width:100%;max-width:420px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:22px 24px}
   .login-card h2{margin:0 0 4px;font-size:18px;font-weight:600}
+  .doc-manage{margin-top:16px;border-top:1px solid var(--hair);padding-top:12px}
+  .doc-manage summary{cursor:pointer;font-size:13.5px;font-weight:600;color:var(--accent)}
+  .doc-list{margin:10px 0;border:1px solid var(--line);border-radius:4px;max-height:220px;overflow:auto}
+  .doc-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--hair);font-size:13.5px}
+  .doc-item:last-child{border-bottom:none}
+  .doc-item .small{display:block}
+  .doc-del{border:1px solid #e3c2ba;background:#fff;color:#9b3420;border-radius:4px;height:28px;padding:0 10px;font-size:12.5px}
+  .doc-del:hover{background:#fbe6e1}
   .id-box{height:34px;border:1px solid #cfd5db;border-radius:4px;background:#f6f8f9;display:flex;align-items:center;padding:0 9px;color:var(--muted)}
 </style>
 </head>
@@ -194,6 +212,15 @@
     <div class="field"><label>Doctor ID</label><div class="id-box" id="doc_id_box">—</div></div>
     <div class="small" id="doc_spec" style="min-height:18px;margin-bottom:12px"></div>
     <button class="btn btn-primary" id="enter_ws" style="width:100%" disabled>Open workspace</button>
+    <details class="doc-manage" id="doc_manage"><summary>Manage doctors</summary>
+      <div class="doc-list" id="doc_list"></div>
+      <div class="row c2">
+        <div class="field"><label for="new_doc_name">Name</label><input type="text" id="new_doc_name" placeholder="Dr. Meera Pillai" maxlength="80"></div>
+        <div class="field"><label for="new_doc_spec">Specialty</label><input type="text" id="new_doc_spec" placeholder="General Medicine" maxlength="80"></div>
+      </div>
+      <button class="btn" id="add_doc" style="width:100%">Add doctor</button>
+      <div class="small" id="doc_msg" style="margin-top:6px;min-height:18px"></div>
+    </details>
   </div>
 </section>
 
@@ -307,10 +334,13 @@
             <div class="meta" id="assess_meta"></div>
             <div class="issue error hidden" id="assess_error"></div>
             <div class="tiles">
-              <div class="tile"><div class="lbl">Diabetes <span class="badge" id="a_dm_badge"></span></div><p id="a_dm_text"></p></div>
-              <div class="tile"><div class="lbl">Hypertension <span class="badge" id="a_htn_badge"></span></div><p id="a_htn_text"></p></div>
-              <div class="tile"><div class="lbl">BMI</div><div class="big" id="a_bmi">—</div><div class="small" id="a_bmi_sub"></div></div>
+              <div class="tile" id="t_dm"><div class="lbl">Diabetes</div><div class="lvl" id="a_dm_badge"></div><div class="sub2" id="a_dm_hint"></div></div>
+              <div class="tile" id="t_htn"><div class="lbl">Hypertension</div><div class="lvl" id="a_htn_badge"></div><div class="sub2" id="a_htn_hint"></div></div>
+              <div class="tile" id="t_bmi"><div class="lbl">BMI</div><div class="lvl" id="a_bmi">—</div><div class="sub2" id="a_bmi_sub"></div></div>
             </div>
+            <details class="more"><summary>Assessment details</summary><div class="kvl" style="padding:8px 6px 0">
+              <p><b>Diabetes</b><br><span id="a_dm_text"></span></p>
+              <p><b>Hypertension</b><br><span id="a_htn_text"></span></p></div></details>
             <div class="note" id="rx_hint" style="display:flex;justify-content:space-between;align-items:center;gap:10px">
               <span id="rx_hint_text">A draft prescription is ready. Every line can be edited before you approve it.</span>
               <button class="btn btn-sm" id="rx_hint_btn">Edit prescription</button></div>
@@ -598,20 +628,28 @@ const LEVEL={known:["b-known","Known condition"],high:["b-warn","High"],moderate
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const nice=s=>String(s).replace(/_/g," ");
 
+function setLevel(id,level){
+  const el=$(id); [...el.classList].filter(c=>c.startsWith("lv-")).forEach(c=>el.classList.remove(c));
+  if(level) el.classList.add("lv-"+level);
+}
 function renderAssessment(d){
   const sx=d.validation.sex, ss=d.validation.sex_source;
   $("assess_meta").textContent=`Sex: ${sx?sx[0].toUpperCase()+sx.slice(1):"unknown"}${ss?" (from "+ss+")":""} · Decision support – confirm clinically before acting.`;
   const iss=(d.validation.issues||[]);
   $("a_issues").innerHTML=iss.length?iss.map(x=>`<div class="issue ${esc(x.level)}">• ${esc(x.field)}: ${esc(x.message)}</div>`).join(""):'<div class="small">All measurements present and plausible.</div>';
   $("a_bmi").textContent=d.bmi.value?`${d.bmi.value} kg/m²`:"Not available";
-  $("a_bmi_sub").textContent=d.bmi.value?`WHO: ${d.bmi.who} · Asian cut-offs: ${d.bmi.asian}`:"Based on available height and weight";
+  $("a_bmi_sub").textContent=d.bmi.value?d.bmi.who:"";
+  // BMI on WHO cut-offs: obese = high, overweight / underweight = moderate, normal = low
+  const w=d.bmi.who||""; setLevel("t_bmi",!d.bmi.value?"insufficient":/obese/i.test(w)?"high":/overweight|underweight/i.test(w)?"moderate":"low");
 
-  const h=d.hypertension, [hc,hl]=LEVEL[h.level]||LEVEL.insufficient;
-  $("a_htn_badge").className="badge "+hc; $("a_htn_badge").textContent=hl;
+  const h=d.hypertension, [,hl]=LEVEL[h.level]||LEVEL.insufficient;
+  $("a_htn_badge").textContent=hl; setLevel("t_htn",h.level);
+  $("a_htn_hint").textContent=h.level==="insufficient"?"Enter a BP reading to assess":"";
   $("a_htn_text").innerHTML=esc(h.status)+(h.model_score!=null?`<br><span class="small">Model score ${h.model_score} (threshold ${h.threshold})${h.bp_category?" · BP category: "+esc(h.bp_category):""}</span>`:"");
 
-  const m=d.diabetes, [dc,dl]=LEVEL[m.level]||LEVEL.insufficient;
-  $("a_dm_badge").className="badge "+dc; $("a_dm_badge").textContent=dl;
+  const m=d.diabetes, [,dl]=LEVEL[m.level]||LEVEL.insufficient;
+  $("a_dm_badge").textContent=dl; setLevel("t_dm",m.level);
+  $("a_dm_hint").textContent=m.level==="insufficient"?"Enter GRBS, fasting glucose or HbA1c (and age) to assess":"";
   let t=esc(m.status);
   if(m.level!=="insufficient") t+=`<br><span class="small">Score ${m.hybrid_score} (threshold ${m.hybrid_threshold}) · ${m.models_flagging} models agree on elevated risk</span>`;
   if(m.grbs_interpretation) t+=`<br><span class="small">GRBS: ${esc(m.grbs_interpretation)}</span>`;
@@ -835,9 +873,38 @@ $("new_patient").onclick=()=>{FIELDS.forEach(k=>$(k).value="");$("age_top").valu
   LAST_FORM=null; enableTabs(false); PANE="empty"; showTab("summary"); updatePBar(); $("patient_id").focus();};
 
 // ---------- doctor selection (mock profiles, no login)
-async function initDoctors(){
+async function loadDoctors(){
   try{ DOCTORS=await (await fetch("/api/doctors")).json(); }catch(e){ DOCTORS=[]; }
-  $("doc_select").innerHTML=`<option value="">Select your name</option>`+DOCTORS.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} – ${esc(d.specialty)}</option>`).join("");
+  const keep=$("doc_select").value;
+  $("doc_select").innerHTML=`<option value="">Select your name</option>`+DOCTORS.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}${d.specialty?" – "+esc(d.specialty):""}</option>`).join("");
+  $("doc_select").value=DOCTORS.some(d=>d.id===keep)?keep:""; $("doc_select").onchange();
+  $("doc_list").innerHTML=DOCTORS.length?DOCTORS.map(d=>`<div class="doc-item"><span><b>${esc(d.name)}</b><span class="small">${esc(d.id)}${d.specialty?" · "+esc(d.specialty):""}</span></span>
+      <button class="doc-del" data-doc="${esc(d.id)}">Remove</button></div>`).join("")
+    :'<div class="doc-item small">No doctors yet – add one below.</div>';
+  document.querySelectorAll("[data-doc]").forEach(b=>b.onclick=()=>removeDoctor(b.dataset.doc));
+}
+async function removeDoctor(id){
+  const d=DOCTORS.find(x=>x.id===id); if(!d) return;
+  if(!confirm(`Remove ${d.name} (${d.id}) from the list?
+
+Patients they already assessed keep their name. They can no longer sign in.`)) return;
+  const r=await fetch("/api/doctors/"+encodeURIComponent(id),{method:"DELETE"});
+  $("doc_msg").textContent=r.ok?`${d.name} removed.`:"Could not remove: "+((await r.json().catch(()=>({}))).error||r.statusText);
+  await loadDoctors();
+}
+$("add_doc").onclick=async()=>{
+  const name=$("new_doc_name").value.trim(), specialty=$("new_doc_spec").value.trim();
+  if(!name){ $("doc_msg").textContent="Enter the doctor's name."; $("new_doc_name").focus(); return; }
+  const r=await fetch("/api/doctors",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,specialty})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){ $("doc_msg").textContent=j.error||"Could not add the doctor."; return; }
+  $("new_doc_name").value=""; $("new_doc_spec").value="";
+  $("doc_msg").textContent=`${j.name} added with ID ${j.id}.`;
+  await loadDoctors(); $("doc_select").value=j.id; $("doc_select").onchange();
+};
+["new_doc_name","new_doc_spec"].forEach(k=>$(k).addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); $("add_doc").click(); } }));
+async function initDoctors(){
+  await loadDoctors();
   const saved=DOCTORS.find(d=>d.id===sessionStorage.getItem("cw_doctor"));
   if(saved) enterWorkspace(saved); else setStep(0);
 }
@@ -863,7 +930,7 @@ function enterWorkspace(d){
 }
 $("switch_doc").onclick=()=>{
   DOCTOR=null; sessionStorage.removeItem("cw_doctor"); $("doc_chip").classList.add("hidden");
-  $("doc_select").value=""; $("doc_select").onchange(); setStep(0);
+  $("doc_select").value=""; loadDoctors(); setStep(0);
 };
 
 // ---------- doctor activity: day / week / month

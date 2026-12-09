@@ -27,7 +27,23 @@ def health():
 
 @app.get("/api/doctors")
 def api_doctors():
-    return jsonify(doctors.DOCTORS)
+    return jsonify(doctors.list_active())
+
+
+@app.post("/api/doctors")
+def api_doctor_add():
+    body = request.get_json(force=True) or {}
+    try:
+        return jsonify(doctors.add(body.get("name", ""), body.get("specialty", ""))), 201
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.delete("/api/doctors/<doctor_id>")
+def api_doctor_remove(doctor_id):
+    if not doctors.remove(doctor_id):
+        return jsonify({"error": "Doctor not found"}), 404
+    return jsonify({"removed": doctor_id})
 
 
 @app.post("/api/assess")
@@ -85,7 +101,7 @@ def api_dashboard_version():
 @app.get("/api/dashboard")
 def api_dashboard():
     """Current assessment of every patient (no names), filtered and aggregated in the browser."""
-    names = {d["id"]: d["name"] for d in doctors.DOCTORS}
+    names = doctors.names()
     rows = store.latest_per_patient()
     for r in rows:
         r["doctor"] = names.get(r.pop("doctor_id") or "", "Not recorded")
