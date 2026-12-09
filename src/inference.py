@@ -102,7 +102,9 @@ def validate(form: dict) -> dict:
         values[key] = None
         if x == "invalid":
             issues.append({"field": label, "level": "error", "message": f"'{form.get(key)}' is not a number - ignored"})
-        elif x is not None and key == "fbs" and x < 35:  # entered in mmol/L
+        elif x is not None and x <= 0:
+            issues.append({"field": label, "level": "error", "message": f"{x:g} must be a positive value - ignored"})
+        elif x is not None and key == "fbs" and 2 <= x < 35:  # entered in mmol/L (plausible 2-33 mmol/L)
             values[key] = round(x * 18.016)
             issues.append({"field": label, "level": "info", "message": f"{x:g} read as mmol/L - converted to {values[key]} mg/dL"})
         elif x is not None and not (lo <= x <= hi):

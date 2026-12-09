@@ -41,8 +41,10 @@ def _get_client():
 
 def _chat(system: str, user: str, json_mode: bool = False, max_tokens: int = 2000) -> str:
     kw = {"response_format": {"type": "json_object"}} if json_mode else {}
+    # temperature 0 + a fixed seed: the same notes should be read the same way every time
+    # (saved results in src/store.py guarantee it for repeat submissions; this narrows drift on new runs)
     resp = _get_client().chat.completions.create(
-        model=LLM_MODEL, temperature=0.1, max_tokens=max_tokens,
+        model=LLM_MODEL, temperature=0, seed=42, max_tokens=max_tokens,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}], **kw)
     return resp.choices[0].message.content or ""
 

@@ -186,6 +186,8 @@ def build_pdf(patient: dict, result: dict, rx: dict | None = None, prescriber: d
     pid = [["Patient name", patient.get("patient_name") or "-", "Patient ID", patient.get("patient_id") or "-"],
            ["Age", f"{_n(v.get('age') or patient.get('age'))} years", "Sex", str(sex).capitalize()],
            ["Screening date", patient.get("screening_date") or date.today().isoformat(), "Follow-up", fu_text],
+           ["Region", ", ".join(x for x in (patient.get("area"), patient.get("district"), patient.get("state")) if x) or "-",
+            "", ""],
            ["Doctor", prescriber.get("name") or "-", "Doctor ID", prescriber.get("doctor_id") or "-"]]
     t = _table([[_p(a, S["small"]), _p(b, S["cellb"]), _p(c, S["small"]), _p(d, S["cellb"])] for a, b, c, d in pid],
                [W * .17, W * .33, W * .17, W * .33], header=False)

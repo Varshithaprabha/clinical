@@ -6,12 +6,13 @@ import traceback
 
 from flask import Flask, Response, jsonify, render_template, request
 
-from src import activity, doctors, llm
+from src import activity, doctors, llm, store
 from src.config import LLM_MODEL
 from src.inference import assess, models
 from src.report_pdf import build_pdf
 
 app = Flask(__name__)
+app.config["TEMPLATES_AUTO_RELOAD"] = True  # edits to templates/ show without a restart
 
 
 @app.get("/")
@@ -31,17 +32,54 @@ def api_doctors():
 
 @app.post("/api/assess")
 def api_assess():
+    """Assess a patient. The same patient with the same clinical inputs always gets the same, saved result:
+    the models only run again when a clinical input (or a clinician override) changes."""
     body = request.get_json(force=True) or {}
     form = body.get("form", {})
-    try:
-        result = assess(form, overrides=body.get("overrides"), use_llm=body.get("use_llm", True))
-    except Exception as e:  # noqa: BLE001
-        traceback.print_exc()
-        return jsonify({"error": f"{type(e).__name__}: {e}"}), 500
+    overrides, use_llm = body.get("overrides"), body.get("use_llm", True)
+    pid = str(form.get("patient_id") or "").strip()
     doc = doctors.get(body.get("doctor_id"))
+    h = store.fingerprint(form, overrides, use_llm)
+    hit = store.find(pid, h, form, doc and doc["id"])
+    if hit:
+        result = hit["result"]
+        result["saved"] = {"input_hash": h, "reused": True, "assessed_at": hit["assessed_at"]}
+    else:
+        try:
+            result = assess(form, overrides=overrides, use_llm=use_llm)
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            return jsonify({"error": f"{type(e).__name__}: {e}"}), 500
+        ts = store.save(pid, h, form, overrides, result, doc and doc["id"])
+        result["saved"] = {"input_hash": h, "reused": False, "assessed_at": ts}
     if doc:  # a completed assessment = one patient seen by this doctor today
-        activity.record(doc["id"], str(form.get("patient_id") or "").strip(), "patient_seen")
+        activity.record(doc["id"], pid, "patient_seen")
     return jsonify(result)
+
+
+@app.get("/dashboard")
+def dashboard():
+    return render_template("dashboard.html")
+
+
+@app.get("/api/dashboard/version")
+def api_dashboard_version():
+    return jsonify({"version": store.version()})
+
+
+@app.get("/api/dashboard")
+def api_dashboard():
+    """Current assessment of every patient (no names), filtered and aggregated in the browser."""
+    names = {d["id"]: d["name"] for d in doctors.DOCTORS}
+    rows = store.latest_per_patient()
+    for r in rows:
+        r["doctor"] = names.get(r.pop("doctor_id") or "", "Not recorded")
+    return jsonify({"version": store.version(), "rows": rows})
+
+
+@app.get("/api/regions")
+def api_regions():
+    return jsonify(store.regions())
 
 
 @app.post("/api/activity")

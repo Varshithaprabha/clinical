@@ -265,6 +265,15 @@ def draft(form, nlp, diabetes, hypertension, values, use_llm=True) -> dict:
                     items.append(alt)
                     covered.add(ind)
             extra = {k: data.get(k) for k in ("non_drug_advice", "investigations", "review_after", "notes_for_prescriber")}
+            # The LLM sometimes returns a single sentence instead of a list; the GUI and PDF expect lists.
+            for k in ("non_drug_advice", "investigations", "notes_for_prescriber"):
+                v = extra.get(k)
+                if isinstance(v, str):
+                    extra[k] = [v] if v.strip() else []
+                elif isinstance(v, list):
+                    extra[k] = [str(x) for x in v if x]
+                else:
+                    extra[k] = []
             source = f"LLM ({llm.LLM_MODEL}) + formulary safety check"
         except Exception as e:  # noqa: BLE001
             removed.append(f"LLM prescription unavailable ({type(e).__name__}); rule-based draft used")

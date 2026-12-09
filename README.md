@@ -14,6 +14,8 @@ The LLM needs `GROQ_API_KEY` set in the environment. The default model is `opena
 The patient name and ID are never sent to the LLM.
 
 ## GUI (as specified in Updates.docx)
+Everything happens on **one screen**: the patient bar at the top (New patient, Save draft, Assess or Ctrl+Enter), the entry form on the left and the results on the right (tabs: Summary, Notes review, Prescription, Report, My activity). If a detail is edited after assessing, the results side says so and offers Re-assess. The numbered steps below describe the content; they are no longer separate pages.
+
 0. **Doctor selection.** The first page lists mock doctors (name, specialty and ID, defined in `src/doctors.py`). Pick one and click *Enter workspace*. There is no login. The chosen doctor appears in the header, with *Switch doctor*, and is used as the prescriber.
 1. **Screening.** Patient identification, then fields 01–13: personal history, medications, family history, measurements with automatic BMI, vision, lower limbs, advice and follow-up. Also Save draft and Continue to processing.
    - **Added fields:**
@@ -26,6 +28,11 @@ The patient name and ID are never sent to the LLM.
 3. **Assessment.** Calculated BMI, the hypertension assessment, the diabetes assessment (with the score from every model), and the NLP extraction review, where the clinician can verify the extracted features and re-run the assessment. Also Explainable AI (**LIME**: the rules that raised or lowered this patient's diabetes score, shown as bars), an **editable prescription** (change medicine, dose, frequency, timing and duration, add or remove medicines, edit advice and investigations) with a **follow-up** section (review interval, next-visit date and instructions for the patient), and the **LLM clinical report in text form**, which can be copied, downloaded as .txt, or **downloaded as a formatted PDF** (patient details, doctor, measurements, assessment summary, model scores, LIME factors, follow-up, the full report, and the prescription exactly as the clinician edited it, marked DRAFT until approved). A sample is in `reports/sample_report_patient_A.pdf`.
 
 4. **My activity** (a separate box below the workspace). It shows how many patients the selected doctor has seen and how many prescriptions they have approved, by day (last 14 days), by week (last 8 weeks) and by month (last 6 months). A patient counts as seen when an assessment completes. A prescription counts when the doctor approves it, either by printing it or by downloading the PDF with approval ticked. Each patient counts once per doctor per day. The log is kept in `data/activity.db` (SQLite, not committed).
+
+5. **Stable results.** Every assessment is saved (in `data/clinic.db`) against the patient ID and a fingerprint of the clinical inputs. Going back to the form and submitting the same details again shows the *same* saved result instead of re-running the models; the processing page says when a saved result was reused. A new assessment runs only when a clinical field (or a verified NLP feature) changes. Name and region are not clinical inputs, so editing them never changes the result. LLM calls also use temperature 0 and a fixed seed.
+6. **Region.** Patient identification has State, District / city and Area / town / village (with suggestions). Region is used only for the dashboard and the PDF.
+7. **Hospital dashboard** (`/dashboard`, linked from the workspace header). It shows the current assessment of every patient: totals, diabetes and hypertension risk, patients by state → district → area (click to drill down), screenings over time, risk by age group, patients per doctor, a region summary table and recent patients (no names). Filters: period, condition, state, district, doctor, sex, age group. It updates live: it checks for new or changed assessments every few seconds, and immediately when an assessment finishes in another tab.
+   - To preview it with sample data: `python -m src.seed_demo` adds 80 synthetic patients, marked DEMO- and run through the real models. `python -m src.seed_demo --clear` removes them; real patients are never touched.
 
 ## Models (all mandatory ones are included)
 | Model | Data |
@@ -60,6 +67,9 @@ src/prescription.py    formulary-checked prescription drafting
 src/report_pdf.py      PDF export of the report
 src/doctors.py         mock doctor directory (selection page)
 src/activity.py        per-doctor activity log and day/week/month summary
+src/store.py           saved assessments (stable results) + dashboard data
+src/seed_demo.py       demo patients for previewing the dashboard
+templates/dashboard.html  hospital dashboard
 src/train.py           training + evaluation
 ```
 

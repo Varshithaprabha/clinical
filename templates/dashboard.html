@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hospital Screening Dashboard</title>
+<style>
+  .viz-root{
+    color-scheme:light;
+    --surface-1:#ffffff; --page:#f3f4f4; --text-primary:#191919; --text-secondary:#666666;
+    --grid:#e7e7e7; --axis:#c2c2c2; --border:rgba(11,11,11,.10); --teal:#173c45;
+    --series-1:#257de0;
+    /* risk levels: status colours, always shown with a text label, legend and table */
+    --lv-known:#6a4ce2; --lv-high:#dc3c3d; --lv-moderate:#fbb315; --lv-low:#0aac23; --lv-insufficient:#8f8f8f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--page);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text-primary)}
+  header{background:var(--teal);color:#fff;padding:14px 24px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+  header h1{margin:0;font-size:19px;font-weight:600}
+  header p{margin:3px 0 0;font-size:14px;color:#d9e6e8}
+  header a{color:#fff}
+  .live{display:flex;align-items:center;gap:8px;font-size:14px;color:#e4eef0}
+  .live .dot{width:9px;height:9px;border-radius:50%;background:#53c556;box-shadow:0 0 0 3px rgba(83,197,86,.25)}
+  .live.off .dot{background:#dc3c3d;box-shadow:0 0 0 3px rgba(220,60,61,.25)}
+  main{max-width:1240px;margin:0 auto;padding:16px 20px 40px}
+  .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+  .filters label{display:block;font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:4px}
+  .filters select{height:34px;border:1px solid #d9d9d9;border-radius:8px;padding:0 8px;font:inherit;font-size:14px;background:#fff;min-width:140px}
+  .seg{display:inline-flex;border:1px solid #d9d9d9;border-radius:8px;overflow:hidden}
+  .seg button{border:none;background:#fff;height:32px;padding:0 12px;font:inherit;font-size:14px;color:#444;cursor:pointer}
+  .seg button+button{border-left:1px solid #e3e3e3}
+  .seg button.on{background:var(--teal);color:#fff}
+  .btn-clear{height:34px;border:1px solid #d9d9d9;border-radius:8px;background:#fff;font:inherit;font-size:14px;padding:0 12px;cursor:pointer}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 2px 0;min-height:4px}
+  .chip{font-size:13px;padding:3px 6px 3px 10px;border-radius:999px;background:#e6eef0;border:1px solid #d3e0e3;display:inline-flex;align-items:center;gap:4px}
+  .chip button{border:none;background:none;cursor:pointer;font-size:14px;color:#555;padding:0 4px}
+  .demo-note{font-size:13px;color:#7a4a00;background:#fff6e0;border:1px solid #f3dfae;border-radius:8px;padding:6px 10px;margin-top:10px}
+  .tiles{display:grid;grid-template-columns:1.3fr repeat(4,1fr);gap:12px;margin:14px 0}
+  .tile{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+  .tile .lbl{font-size:13px;color:var(--text-secondary)}
+  .tile .val{font-size:28px;font-weight:600;margin-top:6px}
+  .tile.hero .val{font-size:48px;line-height:1.05}
+  .tile .sub{font-size:13px;color:var(--text-secondary);margin-top:4px}
+  .grid{display:grid;grid-template-columns:1.25fr 1fr;gap:12px}
+  .card{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:14px 16px;min-width:0}
+  .card h2{font-size:16px;font-weight:600;margin:0}
+  .card .desc{font-size:13px;color:var(--text-secondary);margin:3px 0 10px}
+  .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--text-secondary);margin:0 0 8px}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+  svg text{font-family:inherit}
+  .tick{font-size:12px;fill:var(--text-secondary);font-variant-numeric:tabular-nums}
+  .rowlbl{font-size:13px;fill:var(--text-primary)}
+  .vlbl{font-size:12px;fill:var(--text-primary);font-variant-numeric:tabular-nums}
+  .hit{fill:transparent;cursor:pointer}
+  .hit:hover+g rect,.hit:hover+g path{opacity:.85}
+  .row-g:hover .rowlbl{text-decoration:underline}
+  .empty{font-size:14px;color:var(--text-secondary);padding:30px 0;text-align:center}
+  #tip{position:fixed;pointer-events:none;background:#191919;color:#fff;font-size:13px;line-height:1.45;padding:8px 10px;border-radius:6px;
+       box-shadow:0 4px 14px rgba(0,0,0,.18);z-index:10;display:none;max-width:280px}
+  #tip i{width:9px;height:9px;border-radius:2px;display:inline-block;margin-right:6px;vertical-align:0}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 6px;border-bottom:1px solid #efefef}
+  th{color:var(--text-secondary);font-weight:600;position:sticky;top:0;background:var(--surface-1)}
+  td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+  tbody tr{cursor:pointer} tbody tr:hover{background:#f6f9f9}
+  .tbl-wrap{max-height:380px;overflow:auto}
+  .lvl{display:inline-flex;align-items:center;gap:5px;font-size:12px}
+  .lvl i{width:8px;height:8px;border-radius:50%;display:inline-block}
+  .flash{animation:flash 1.2s ease}
+  @keyframes flash{0%{background:#fff7d6}100%{background:var(--surface-1)}}
+  @media (max-width:900px){.grid{grid-template-columns:1fr}.tiles{grid-template-columns:1fr 1fr}.tile.hero{grid-column:1/-1}}
+</style>
+</head>
+<body class="viz-root">
+<header>
+  <div><h1>Hospital Screening Dashboard</h1>
+    <p>Diabetes &amp; hypertension screening by region · current assessment of each patient · <a href="/">Back to workspace</a></p></div>
+  <div class="live" id="live"><span class="dot"></span><span id="live_txt">Connecting…</span></div>
+</header>
+<main>
+  <div class="filters">
+    <div><label>Period</label><div class="seg" id="f_period">
+      <button data-v="1">Today</button><button data-v="7">7 days</button><button data-v="30">30 days</button>
+      <button data-v="90">90 days</button><button data-v="all" class="on">All</button></div></div>
+    <div><label>Condition</label><div class="seg" id="f_cond">
+      <button data-v="dm" class="on">Diabetes</button><button data-v="htn">Hypertension</button></div></div>
+    <div><label for="f_state">State</label><select id="f_state"></select></div>
+    <div><label for="f_district">District / city</label><select id="f_district"></select></div>
+    <div><label for="f_doctor">Doctor</label><select id="f_doctor"></select></div>
+    <div><label for="f_sex">Sex</label><select id="f_sex"><option value="">All</option><option value="female">Female</option><option value="male">Male</option><option value="unknown">Not recorded</option></select></div>
+    <div><label for="f_age">Age group</label><select id="f_age"></select></div>
+    <div id="demo_wrap" style="display:none"><label>&nbsp;</label><label style="font-size:14px;color:#333;font-weight:400;display:flex;gap:6px;align-items:center;height:34px;margin:0">
+      <input type="checkbox" id="f_demo"> Hide demo records</label></div>
+    <div><label>&nbsp;</label><button class="btn-clear" id="clear">Clear filters</button></div>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div id="demo_note" class="demo-note" style="display:none"></div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="grid">
+    <div class="card"><h2 id="reg_title">Where patients come from</h2>
+      <div class="desc" id="reg_desc">Patients per region, split by risk level. Click a region to drill down.</div>
+      <div class="legend" id="legend1"></div><div id="c_region"></div></div>
+    <div class="card"><h2>Patients screened over time</h2>
+      <div class="desc" id="time_desc">Number of patients assessed per day.</div><div id="c_time"></div></div>
+    <div class="card"><h2 id="age_title">Risk level by age group</h2>
+      <div class="desc">Patients in each age group, split by risk level. Click an age group to filter.</div>
+      <div class="legend" id="legend2"></div><div id="c_age"></div></div>
+    <div class="card"><h2>Patients per doctor</h2>
+      <div class="desc">Who patients are consulting. Click a doctor to filter.</div><div id="c_doc"></div></div>
+  </div>
+
+  <div class="card" style="margin-top:12px"><h2>Region summary</h2>
+    <div class="desc">The figures behind the charts. Click a row to filter by that region.</div>
+    <div class="tbl-wrap"><table id="t_region"></table></div></div>
+  <div class="card" style="margin-top:12px"><h2>Recent patients</h2>
+    <div class="desc">Latest assessment per patient, newest first (no names shown).</div>
+    <div class="tbl-wrap"><table id="t_recent"></table></div></div>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const LEVELS=[["known","Known condition"],["high","High risk"],["moderate","Moderate risk"],["low","Low risk"],["insufficient","Insufficient data"]];
+const LCOL=Object.fromEntries(LEVELS.map(([k])=>[k,`var(--lv-${k})`]));
+const LNAME=Object.fromEntries(LEVELS);
+const AGE_BANDS=[["<30",0,30],["30–39",30,40],["40–49",40,50],["50–59",50,60],["60–69",60,70],["70+",70,200]];
+const NR="Not recorded";
+let ROWS=[], VERSION=null;
+const F={period:"all",cond:"dm",state:"",district:"",doctor:"",sex:"",age:"",hideDemo:false};
+
+// ---------------------------------------------------------------- data + live updates
+async function load(){
+  try{
+    const r=await fetch("/api/dashboard"); const j=await r.json();
+    const changed=VERSION!==null&&VERSION!==j.version;
+    ROWS=j.rows; VERSION=j.version; render(changed); setLive(true);
+  }catch(e){ setLive(false); }
+}
+async function poll(){
+  try{
+    const j=await (await fetch("/api/dashboard/version")).json(); setLive(true);
+    if(j.version!==VERSION) await load();
+  }catch(e){ setLive(false); }
+}
+function setLive(ok){
+  $("live").classList.toggle("off",!ok);
+  $("live_txt").textContent=ok?`Live · updated ${new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})}`:"Connection lost – retrying";
+}
+setInterval(poll,4000);
+if("BroadcastChannel" in window) new BroadcastChannel("clinic").onmessage=()=>setTimeout(load,300);  // instant refresh from the workspace
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) poll(); });
+
+// ---------------------------------------------------------------- filtering
+const day=r=>(r.created_at||"").slice(0,10);
+const reg=(r,k)=>r[k]||NR;
+const sexOf=r=>r.sex||"unknown";
+const ageBand=r=>{ if(r.age==null) return NR; const b=AGE_BANDS.find(([,lo,hi])=>r.age>=lo&&r.age<hi); return b?b[0]:NR; };
+const lvl=r=>(F.cond==="dm"?r.dm_level:r.htn_level)||"insufficient";
+const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;  // local date
+const parseDay=s=>new Date(s+"T00:00:00");  // local midnight, not UTC
+function isoDaysAgo(n){const d=new Date(); d.setDate(d.getDate()-n+1); return ymd(d);}
+function filtered(skip){
+  const from=F.period==="all"?null:isoDaysAgo(+F.period);
+  return ROWS.filter(r=>(!F.hideDemo||!r.demo)&&(!from||day(r)>=from)
+    &&(skip==="state"||!F.state||reg(r,"state")===F.state)&&(skip==="district"||!F.district||reg(r,"district")===F.district)
+    &&(skip==="doctor"||!F.doctor||r.doctor===F.doctor)&&(skip==="sex"||!F.sex||sexOf(r)===F.sex)
+    &&(skip==="age"||!F.age||ageBand(r)===F.age));
+}
+function setF(k,v){
+  F[k]=v; if(k==="state") F.district="";
+  render();
+}
+function countBy(rows,key){const m=new Map(); rows.forEach(r=>{const k=key(r); m.set(k,(m.get(k)||0)+1);}); return m;}
+function fillSelect(id,values,cur,allLabel){
+  const el=$(id); const opts=[...values].sort((a,b)=>(a===NR)-(b===NR)||a.localeCompare(b));
+  if(cur&&!opts.includes(cur)) opts.unshift(cur);
+  el.innerHTML=`<option value="">${allLabel}</option>`+opts.map(v=>`<option ${v===cur?"selected":""}>${esc(v)}</option>`).join("");
+}
+
+// ---------------------------------------------------------------- render
+function render(flash){
+  const demoN=ROWS.filter(r=>r.demo).length;
+  $("demo_wrap").style.display=demoN?"":"none";
+  $("demo_note").style.display=demoN&&!F.hideDemo?"":"none";
+  $("demo_note").textContent=`Includes ${demoN} demo record${demoN===1?"":"s"} (patient IDs starting DEMO-), generated to preview the dashboard. Remove them with: python -m src.seed_demo --clear`;
+  // filter controls list only values that exist (each control ignores its own filter so it can be changed)
+  fillSelect("f_state",new Set(filtered("state").map(r=>reg(r,"state"))),F.state,"All states");
+  fillSelect("f_district",new Set(filtered("district").map(r=>reg(r,"district"))),F.district,"All districts");
+  fillSelect("f_doctor",new Set(filtered("doctor").map(r=>r.doctor)),F.doctor,"All doctors");
+  $("f_age").innerHTML=`<option value="">All ages</option>`+[...AGE_BANDS.map(b=>b[0]),NR].map(a=>`<option ${a===F.age?"selected":""}>${a}</option>`).join("");
+  $("f_sex").value=F.sex;
+  document.querySelectorAll("#f_period button").forEach(b=>b.classList.toggle("on",b.dataset.v===F.period));
+  document.querySelectorAll("#f_cond button").forEach(b=>b.classList.toggle("on",b.dataset.v===F.cond));
+  const chipDefs=[["state","State"],["district","District"],["doctor","Doctor"],["sex","Sex"],["age","Age"]].filter(([k])=>F[k]);
+  $("chips").innerHTML=chipDefs.map(([k,l])=>`<span class="chip">${l}: ${esc(F[k])}<button data-k="${k}" aria-label="Remove ${l} filter">✕</button></span>`).join("");
+  $("chips").querySelectorAll("button").forEach(b=>b.onclick=()=>setF(b.dataset.k,""));
+
+  const rows=filtered();
+  const condName=F.cond==="dm"?"diabetes":"hypertension";
+  drawTiles(rows);
+  const legend=LEVELS.map(([k,n])=>`<span><i style="background:${LCOL[k]}"></i>${n}</span>`).join("");
+  $("legend1").innerHTML=legend; $("legend2").innerHTML=legend;
+  // drill-down: state -> district -> area
+  const dim=F.district?"area":F.state?"district":"state";
+  const dimName={state:"state",district:"district / city",area:"area / town / village"}[dim];
+  $("reg_title").textContent=`Where patients come from – by ${dimName}`;
+  $("reg_desc").textContent=`Patients per ${dimName}, split by ${condName} risk level.`+(dim!=="area"?" Click a bar to drill down.":"");
+  $("age_title").textContent=`${F.cond==="dm"?"Diabetes":"Hypertension"} risk by age group`;
+  drawStacked("c_region",groupLevels(rows,r=>reg(r,dim),12),dim==="area"?null:k=>setF(dim,k),dimName);
+  drawStacked("c_age",groupLevels(rows,ageBand,0,[...AGE_BANDS.map(b=>b[0]),NR]),k=>setF("age",F.age===k?"":k),"age group");
+  drawTime(rows);
+  drawBars("c_doc",[...countBy(rows,r=>r.doctor)].sort((a,b)=>b[1]-a[1]),k=>setF("doctor",F.doctor===k?"":k));
+  drawRegionTable(rows,dim,dimName);
+  drawRecent(rows);
+  if(flash) document.querySelectorAll(".tile,.card").forEach(el=>{el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");});
+}
+
+function pct(n,d){return d?Math.round(n/d*100)+"%":"–";}
+function drawTiles(rows){
+  const n=rows.length, pos=k=>rows.filter(r=>["high","known"].includes(r[k])).length;
+  const dm=pos("dm_level"), htn=pos("htn_level");
+  const both=rows.filter(r=>["high","known"].includes(r.dm_level)&&["high","known"].includes(r.htn_level)).length;
+  const bm=rows.filter(r=>r.bmi!=null), avg=bm.length?(bm.reduce((s,r)=>s+r.bmi,0)/bm.length).toFixed(1):"–";
+  const obese=bm.filter(r=>r.bmi>=27.5).length;
+  const regions=new Set(rows.map(r=>r.district).filter(Boolean)).size;
+  $("tiles").innerHTML=[
+    ["hero","Patients screened",n.toLocaleString(),`from ${regions} district${regions===1?"":"s"}`],
+    ["","Diabetes – high risk or known",dm.toLocaleString(),`${pct(dm,n)} of patients`],
+    ["","Hypertension – high risk or known",htn.toLocaleString(),`${pct(htn,n)} of patients`],
+    ["","Both conditions",both.toLocaleString(),`${pct(both,n)} of patients`],
+    ["","Average BMI",avg,`${pct(obese,bm.length)} obese (Asian cut-off ≥ 27.5)`],
+  ].map(([c,l,v,s])=>`<div class="tile ${c}"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sub">${s}</div></div>`).join("");
+}
+
+function groupLevels(rows,key,top,order){
+  const m=new Map();
+  rows.forEach(r=>{const k=key(r); if(!m.has(k)) m.set(k,{name:k,total:0,lv:{}}); const g=m.get(k); g.total++; const l=lvl(r); g.lv[l]=(g.lv[l]||0)+1;});
+  let g=[...m.values()];
+  if(order) g=order.map(o=>m.get(o)).filter(Boolean);
+  else g.sort((a,b)=>(a.name===NR)-(b.name===NR)||b.total-a.total);
+  if(top&&g.length>top){ // fold the long tail into "Other" rather than inventing more rows
+    const rest=g.slice(top-1), o={name:"Other",total:0,lv:{},other:true};
+    rest.forEach(x=>{o.total+=x.total; for(const k in x.lv) o.lv[k]=(o.lv[k]||0)+x.lv[k];}); g=g.slice(0,top-1).concat(o);
+  }
+  return g;
+}
+
+// ---- tooltip
+const tip=$("tip");
+function showTip(e,html){tip.innerHTML=html; tip.style.display="block"; moveTip(e);}
+function moveTip(e){const w=tip.offsetWidth,h=tip.offsetHeight; let x=e.clientX+14,y=e.clientY+14;
+  if(x+w>innerWidth-8) x=e.clientX-w-14; if(y+h>innerHeight-8) y=e.clientY-h-14; tip.style.left=x+"px"; tip.style.top=y+"px";}
+function hideTip(){tip.style.display="none";}
+function bindTips(root){
+  root.querySelectorAll("[data-tip]").forEach(el=>{
+    el.addEventListener("mouseenter",e=>showTip(e,el.dataset.tip)); el.addEventListener("mousemove",moveTip); el.addEventListener("mouseleave",hideTip);
+    el.addEventListener("focus",()=>{const b=el.getBoundingClientRect(); showTip({clientX:b.right,clientY:b.top},el.dataset.tip);}); el.addEventListener("blur",hideTip);
+  });
+}
+// bar with a 4px rounded data-end (right side), square at the baseline
+function hbar(x,y,w,h,round){
+  if(w<=0) return ""; const r=round?Math.min(4,w,h/2):0;
+  return `M${x},${y}h${w-r}${r?`a${r},${r} 0 0 1 ${r},${r}`:""}v${h-2*r}${r?`a${r},${r} 0 0 1 ${-r},${r}`:""}h${-(w-r)}z`;
+}
+function vbar(x,y,w,h){ if(h<=0) return ""; const r=Math.min(4,w/2,h);
+  return `M${x},${y+h}v${-(h-r)}a${r},${r} 0 0 1 ${r},${-r}h${w-2*r}a${r},${r} 0 0 1 ${r},${r}v${h-r}z`; }
+// whole-number axes (these are patient counts): step 1, 2, 5, 10, 20, 50 ... with at most 5 intervals
+function stepFor(v){ let st=1; let p=1; while(true){ for(const m of [1,2,5]){ st=m*p; if(Math.ceil(v/st)<=5) return st; } p*=10; } }
+function niceMax(v){ v=Math.max(v,1); const st=stepFor(v); return Math.ceil(v/st)*st; }
+function ticks(max){ const st=stepFor(max), out=[]; for(let t=0;t<=max;t+=st) out.push(t); return out; }
+const fmt=v=>v>=10000?(v/1000).toFixed(0)+"K":v.toLocaleString();
+
+function drawStacked(id,groups,onClick,what){
+  const el=$(id);
+  if(!groups.length){ el.innerHTML=`<div class="empty">No patients match these filters.</div>`; return; }
+  const W=Math.max(320,el.clientWidth), labelW=Math.min(170,W*.32), right=44, rowH=30, barH=18, top=4, axisH=22;
+  const H=top+groups.length*rowH+axisH, plotW=W-labelW-right, max=niceMax(Math.max(...groups.map(g=>g.total)));
+  const sx=v=>v/max*plotW;
+  let s=`<svg width="${W}" height="${H}" role="img" aria-label="Patients by ${esc(what)} and risk level">`;
+  ticks(max).forEach(t=>{const x=labelW+sx(t); s+=`<line x1="${x}" x2="${x}" y1="${top}" y2="${H-axisH}" stroke="var(--grid)"/><text class="tick" x="${x}" y="${H-6}" text-anchor="middle">${fmt(t)}</text>`;});
+  s+=`<line x1="${labelW}" x2="${labelW}" y1="${top}" y2="${H-axisH}" stroke="var(--axis)"/>`;
+  groups.forEach((g,i)=>{
+    const y=top+i*rowH+(rowH-barH)/2; let x=labelW;
+    const present=LEVELS.filter(([k])=>g.lv[k]);
+    const tipHtml=`<b>${esc(g.name)}</b> · ${g.total} patient${g.total===1?"":"s"}<br>`+present.map(([k,n])=>`<i style="background:${LCOL[k]}"></i>${n}: ${g.lv[k]} (${pct(g.lv[k],g.total)})`).join("<br>");
+    const clickable=onClick&&!g.other&&g.name!==NR;
+    s+=`<g class="row-g" ${clickable?`data-k="${esc(g.name)}" tabindex="0" role="button"`:""} data-tip="${esc(tipHtml)}" style="${clickable?"cursor:pointer":""}">`;
+    s+=`<rect class="hit" x="0" y="${top+i*rowH}" width="${W}" height="${rowH}"/>`;
+    const name=g.name.length>24?g.name.slice(0,23)+"…":g.name;
+    s+=`<text class="rowlbl" x="${labelW-8}" y="${y+barH/2+4}" text-anchor="end">${esc(name)}</text><g>`;
+    present.forEach(([k],j)=>{ const w=sx(g.lv[k]), last=j===present.length-1;
+      s+=`<path d="${hbar(x,y,Math.max(0,w-(last?0:2)),barH,last)}" fill="${LCOL[k]}"/>`; x+=w; });  // 2px surface gap between segments
+    s+=`</g><text class="vlbl" x="${x+6}" y="${y+barH/2+4}">${g.total}</text></g>`;
+  });
+  el.innerHTML=s+"</svg>"; bindTips(el);
+  if(onClick) el.querySelectorAll("[data-k]").forEach(n=>{ n.onclick=()=>{hideTip();onClick(n.dataset.k);}; n.onkeydown=e=>{if(e.key==="Enter"){hideTip();onClick(n.dataset.k);}}; });
+}
+
+function drawBars(id,pairs,onClick){
+  const el=$(id);
+  if(!pairs.length){ el.innerHTML=`<div class="empty">No patients match these filters.</div>`; return; }
+  const W=Math.max(320,el.clientWidth), labelW=Math.min(170,W*.36), right=44, rowH=30, barH=18, axisH=22, H=pairs.length*rowH+axisH+4;
+  const plotW=W-labelW-right, max=niceMax(Math.max(...pairs.map(p=>p[1]))), sx=v=>v/max*plotW;
+  let s=`<svg width="${W}" height="${H}" role="img" aria-label="Patients per doctor">`;
+  ticks(max).forEach(t=>{const x=labelW+sx(t); s+=`<line x1="${x}" x2="${x}" y1="4" y2="${H-axisH}" stroke="var(--grid)"/><text class="tick" x="${x}" y="${H-6}" text-anchor="middle">${fmt(t)}</text>`;});
+  s+=`<line x1="${labelW}" x2="${labelW}" y1="4" y2="${H-axisH}" stroke="var(--axis)"/>`;
+  pairs.forEach(([k,v],i)=>{ const y=4+i*rowH+(rowH-barH)/2, w=sx(v);
+    s+=`<g class="row-g" data-k="${esc(k)}" tabindex="0" role="button" style="cursor:pointer" data-tip="<b>${esc(k)}</b><br>${v} patient${v===1?"":"s"}">
+      <rect class="hit" x="0" y="${4+i*rowH}" width="${W}" height="${rowH}"/>
+      <text class="rowlbl" x="${labelW-8}" y="${y+barH/2+4}" text-anchor="end">${esc(k)}</text>
+      <g><path d="${hbar(labelW,y,w,barH,true)}" fill="var(--series-1)"/></g>
+      <text class="vlbl" x="${labelW+w+6}" y="${y+barH/2+4}">${v}</text></g>`; });
+  el.innerHTML=s+"</svg>"; bindTips(el);
+  el.querySelectorAll("[data-k]").forEach(n=>{ n.onclick=()=>{hideTip();onClick(n.dataset.k);}; n.onkeydown=e=>{if(e.key==="Enter"){hideTip();onClick(n.dataset.k);}}; });
+}
+
+function drawTime(rows){
+  const el=$("c_time");
+  if(!rows.length){ el.innerHTML=`<div class="empty">No patients match these filters.</div>`; return; }
+  const days=rows.map(day).filter(Boolean).sort();
+  const key=ymd;
+  let start=parseDay(F.period==="all"?days[0]:isoDaysAgo(+F.period)), end=new Date();
+  const span=(end-start)/864e5;
+  const weekly=span>45;  // long ranges are shown per week (Monday start) so columns stay readable
+  const bucket=ds=>{ if(!weekly) return ds; const d=parseDay(ds); const wd=(d.getDay()+6)%7; d.setDate(d.getDate()-wd); return key(d); };
+  if(weekly){ const wd=(start.getDay()+6)%7; start.setDate(start.getDate()-wd); }
+  const keys=[]; for(let d=new Date(start); d<=end; d.setDate(d.getDate()+(weekly?7:1))) keys.push(key(d));
+  const c=countBy(rows,r=>bucket(day(r))); const data=keys.map(k=>[k,c.get(k)||0]);
+  $("time_desc").textContent=`Number of patients assessed per ${weekly?"week (Monday start)":"day"}.`;
+  const W=Math.max(320,el.clientWidth), H=230, L=36, R=8, T=18, B=26, plotW=W-L-R, plotH=H-T-B;
+  const max=niceMax(Math.max(...data.map(d=>d[1]))), slot=plotW/data.length, bw=Math.min(24,Math.max(2,slot*.7));
+  let s=`<svg width="${W}" height="${H}" role="img" aria-label="Patients screened per ${weekly?"week":"day"}">`;
+  ticks(max).forEach(t=>{const y=T+plotH-t/max*plotH; s+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--grid)"/><text class="tick" x="${L-6}" y="${y+4}" text-anchor="end">${fmt(t)}</text>`;});
+  s+=`<line x1="${L}" x2="${W-R}" y1="${T+plotH}" y2="${T+plotH}" stroke="var(--axis)"/>`;
+  const lab=k=>parseDay(k).toLocaleDateString([], {day:"numeric",month:"short"});
+  const every=Math.ceil(data.length/Math.max(2,Math.floor(plotW/70)));
+  let peak=data.reduce((a,b)=>b[1]>a[1]?b:a,data[0]);
+  data.forEach(([k,v],i)=>{ const x=L+i*slot+(slot-bw)/2, h=v/max*plotH;
+    s+=`<g data-tip="<b>${weekly?"Week of ":""}${esc(lab(k))}</b><br>${v} patient${v===1?"":"s"}"><rect class="hit" x="${L+i*slot}" y="${T}" width="${slot}" height="${plotH}"/>
+        <g><path d="${vbar(x,T+plotH-h,bw,h)}" fill="var(--series-1)"/></g></g>`;
+    if(i%every===0) s+=`<text class="tick" x="${L+i*slot+slot/2}" y="${H-8}" text-anchor="middle">${esc(lab(k))}</text>`;
+    if(k===peak[0]&&v>0) s+=`<text class="vlbl" x="${x+bw/2}" y="${T+plotH-h-5}" text-anchor="middle">${v}</text>`;
+  });
+  el.innerHTML=s+"</svg>"; bindTips(el);
+}
+
+function lvlCell(k){return `<span class="lvl"><i style="background:${LCOL[k||"insufficient"]}"></i>${LNAME[k||"insufficient"]}</span>`;}
+function drawRegionTable(rows,dim,dimName){
+  const m=new Map();
+  rows.forEach(r=>{const k=[reg(r,"state"),dim==="state"?"":reg(r,"district"),dim==="area"?reg(r,"area"):""].join("|");
+    if(!m.has(k)) m.set(k,[]); m.get(k).push(r);});
+  const pos=(a,f)=>a.filter(r=>["high","known"].includes(r[f])).length;
+  const list=[...m.entries()].sort((a,b)=>b[1].length-a[1].length);
+  const cols=dim==="state"?["State"]:dim==="district"?["State","District / city"]:["State","District / city","Area"];
+  $("t_region").innerHTML=`<thead><tr>${cols.map(c=>`<th>${c}</th>`).join("")}<th class="n">Patients</th><th class="n">Diabetes high / known</th><th class="n">Hypertension high / known</th><th class="n">Moderate (${F.cond==="dm"?"DM":"HTN"})</th><th class="n">Avg BMI</th></tr></thead><tbody>`+
+    (list.length?list.map(([k,a])=>{const parts=k.split("|").slice(0,cols.length), bm=a.filter(r=>r.bmi!=null);
+      return `<tr data-k="${esc(parts[parts.length-1])}">${parts.map(x=>`<td>${esc(x)}</td>`).join("")}<td class="n">${a.length}</td>
+        <td class="n">${pos(a,"dm_level")} (${pct(pos(a,"dm_level"),a.length)})</td><td class="n">${pos(a,"htn_level")} (${pct(pos(a,"htn_level"),a.length)})</td>
+        <td class="n">${a.filter(r=>lvl(r)==="moderate").length}</td><td class="n">${bm.length?(bm.reduce((s,r)=>s+r.bmi,0)/bm.length).toFixed(1):"–"}</td></tr>`;}).join("")
+     :`<tr><td colspan="8" class="empty">No patients match these filters.</td></tr>`)+"</tbody>";
+  if(dim!=="area") $("t_region").querySelectorAll("tbody tr[data-k]").forEach(tr=>tr.onclick=()=>{ if(tr.dataset.k!==NR) setF(dim,tr.dataset.k); });
+}
+function drawRecent(rows){
+  const fmtD=s=>new Date(s).toLocaleString([], {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+  $("t_recent").innerHTML=`<thead><tr><th>Assessed</th><th>Patient ID</th><th>Region</th><th class="n">Age</th><th>Sex</th><th>Diabetes</th><th>Hypertension</th><th class="n">BMI</th><th>Doctor</th></tr></thead><tbody>`+
+    (rows.length?rows.slice(0,100).map(r=>`<tr><td>${esc(fmtD(r.created_at))}</td><td>${esc(r.patient_id)}</td>
+      <td>${esc([r.area,r.district,r.state].filter(Boolean).join(", ")||NR)}</td><td class="n">${r.age??"–"}</td><td>${esc(r.sex?r.sex[0].toUpperCase()+r.sex.slice(1):"–")}</td>
+      <td>${lvlCell(r.dm_level)}</td><td>${lvlCell(r.htn_level)}</td><td class="n">${r.bmi??"–"}</td><td>${esc(r.doctor)}</td></tr>`).join("")
+     :`<tr><td colspan="9" class="empty">No patients match these filters.</td></tr>`)+"</tbody>";
+}
+
+// ---------------------------------------------------------------- controls
+document.querySelectorAll("#f_period button").forEach(b=>b.onclick=()=>setF("period",b.dataset.v));
+document.querySelectorAll("#f_cond button").forEach(b=>b.onclick=()=>setF("cond",b.dataset.v));
+[["f_state","state"],["f_district","district"],["f_doctor","doctor"],["f_sex","sex"],["f_age","age"]].forEach(([id,k])=>$(id).onchange=()=>setF(k,$(id).value));
+$("f_demo").onchange=()=>setF("hideDemo",$("f_demo").checked);
+$("clear").onclick=()=>{Object.assign(F,{period:"all",state:"",district:"",doctor:"",sex:"",age:""}); render();};
+let rt; addEventListener("resize",()=>{clearTimeout(rt); rt=setTimeout(()=>render(),150);});
+load();
+</script>
+</body>
+</html>
