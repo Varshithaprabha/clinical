@@ -44,9 +44,12 @@ def api_assess():
     if hit:
         result = hit["result"]
         result["saved"] = {"input_hash": h, "reused": True, "assessed_at": hit["assessed_at"]}
+        if hit["rx"]:
+            result["prescription_edited"] = hit["rx"]  # the doctor's own edits, restored as they left them
     else:
         try:
-            result = assess(form, overrides=overrides, use_llm=use_llm)
+            with llm.patient_scope(pid):  # LLM answers are reused for this patient only
+                result = assess(form, overrides=overrides, use_llm=use_llm)
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             return jsonify({"error": f"{type(e).__name__}: {e}"}), 500
@@ -55,6 +58,18 @@ def api_assess():
     if doc:  # a completed assessment = one patient seen by this doctor today
         activity.record(doc["id"], pid, "patient_seen")
     return jsonify(result)
+
+
+@app.post("/api/rx")
+def api_rx_save():
+    """Save the prescription as the doctor edited it, against the assessment it belongs to."""
+    body = request.get_json(force=True) or {}
+    pid, h, rx = str(body.get("patient_id") or "").strip(), body.get("input_hash"), body.get("rx")
+    if not (pid and h and isinstance(rx, dict)):
+        return jsonify({"error": "patient_id, input_hash and rx are required"}), 400
+    if not store.save_rx(pid, h, rx):
+        return jsonify({"error": "No saved assessment for this patient and these details"}), 404
+    return jsonify({"saved": True})
 
 
 @app.get("/dashboard")

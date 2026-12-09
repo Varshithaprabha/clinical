@@ -23,7 +23,6 @@ def _load():
         from transformers import BertModel
         _model = BertModel.from_pretrained(BIOBERT_NAME)  # config.json has no model_type -> load as BERT
         _model.eval()
-        torch.set_grad_enabled(False)
     return _tok, _model
 
 
@@ -31,10 +30,14 @@ def embed(texts: list[str], batch_size: int = 32, max_length: int = 128) -> np.n
     import torch
     tok, model = _load()
     out = []
-    for i in range(0, len(texts), batch_size):
-        enc = tok(list(texts[i:i + batch_size]), padding=True, truncation=True,
-                  max_length=max_length, return_tensors="pt")
-        hidden = model(**enc).last_hidden_state
-        mask = enc["attention_mask"].unsqueeze(-1).float()
-        out.append(((hidden * mask).sum(1) / mask.sum(1).clamp(min=1)).numpy())
+    # inference_mode per call, not torch.set_grad_enabled(False) once at load: that setting is per thread,
+    # so in the web server (one thread per request) every request after the first would fail here and the
+    # diabetes model would silently run without the clinical-text features (wrong, unstable scores).
+    with torch.inference_mode():
+        for i in range(0, len(texts), batch_size):
+            enc = tok(list(texts[i:i + batch_size]), padding=True, truncation=True,
+                      max_length=max_length, return_tensors="pt")
+            hidden = model(**enc).last_hidden_state
+            mask = enc["attention_mask"].unsqueeze(-1).float()
+            out.append(((hidden * mask).sum(1) / mask.sum(1).clamp(min=1)).numpy())
     return np.vstack(out).astype(np.float32)

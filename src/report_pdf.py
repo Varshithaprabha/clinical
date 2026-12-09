@@ -235,13 +235,17 @@ def build_pdf(patient: dict, result: dict, rx: dict | None = None, prescriber: d
         story += [Paragraph("Diabetes model scores", S["h2"]), _table(rows, [W * .5, W * .2, W * .3])]
 
     # ---- explainability
-    lime = (result.get("explainability") or {}).get("lime")
-    if lime:
-        rows = [["LIME rule (this patient)", "Weight", "Effect"]]
-        for r in lime[:8]:
+    ex = result.get("explainability") or {}
+    method = ex.get("method") or ("LIME" if ex.get("lime") else "")
+    factors = ex.get("selected") or ex.get("lime")  # older saved results only have LIME
+    if factors:
+        rows = [[f"Factor ({method}, this patient)", "Weight", "Effect"]]
+        for r in factors[:8]:
             w = r.get("weight", 0)
             rows.append([r.get("rule"), f"{w:+.3f}", "raises risk" if w > 0 else "lowers risk"])
-        story += [Paragraph("Key contributing factors (LIME)", S["h2"]), _table(rows, [W * .56, W * .2, W * .24])]
+        story += [Paragraph(f"Key contributing factors ({method})", S["h2"]), _table(rows, [W * .56, W * .2, W * .24])]
+        if ex.get("reason"):
+            story.append(_p(ex["reason"], S["small"]))
 
     # ---- warnings / data-quality issues
     issues = [i for i in val.get("issues", []) if i.get("level") in ("error", "missing")]

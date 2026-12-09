@@ -159,36 +159,9 @@ def run_nlp(form: dict, use_llm: bool = True) -> dict:
 
 # ------------------------------------------------------------------ explainability
 def _explain(hyb: dict, row: pd.DataFrame) -> dict:
-    """LIME explanation of the hybrid XGBoost diabetes score for this patient."""
-    out = {"method": "LIME"}
-    try:
-        from lime.lime_tabular import LimeTabularExplainer
-        bg = hyb["background"]
-        med = bg.median(numeric_only=True)
-        bgf = bg.fillna(med)
-        cols = list(bg.columns)
-        explainer = LimeTabularExplainer(bgf.values, feature_names=[FRIENDLY.get(c, c) for c in cols],
-                                         class_names=["No diabetes", "Diabetes"], mode="classification",
-                                         discretize_continuous=True, random_state=0)
-        inst = row.fillna(med).values[0]  # LIME needs a complete point to perturb around; prediction itself used NaN natively
-        fn = lambda a: hyb["model"].predict_proba(pd.DataFrame(a, columns=cols))  # noqa: E731
-        exp = explainer.explain_instance(inst, fn, labels=(1,), num_features=16, num_samples=2000)
-        # BioBERT principal components are not clinically readable on their own: report their summed weight as one item
-        rules, text_w = [], 0.0
-        for r, w in exp.as_list(label=1):
-            if "biobert" in r:
-                text_w += float(w)
-            else:
-                rules.append({"rule": r, "weight": round(float(w), 4)})
-        if abs(text_w) > 1e-4:
-            rules.append({"rule": "Clinical note text (BioBERT)", "weight": round(text_w, 4)})
-        out["lime"] = sorted(rules, key=lambda x: -abs(x["weight"]))[:8]
-        out["lime_intercept"] = round(float(np.ravel(exp.intercept[1])[0]), 4)
-        out["lime_local_prediction"] = round(float(np.ravel(exp.local_pred)[0]), 4)
-        out["lime_fit_r2"] = round(float(exp.score), 3)
-    except Exception as e:  # noqa: BLE001
-        out["lime_error"] = str(e)
-    return out
+    """SHAP and LIME for the hybrid XGBoost score; the one that better matches the model is selected (src/explain.py)."""
+    from . import explain
+    return explain.explain(hyb, row, FRIENDLY)
 
 
 def _fmt(v):
@@ -257,6 +230,7 @@ def assess(form: dict, overrides: dict | None = None, use_llm: bool = True) -> d
             text_out["BioBERT + classifier"] = float(M["biobert"].predict_proba(emb)[0, 1])
             pcs = M["hybrid"]["pca"].transform(emb)[0]
         except Exception as e:  # noqa: BLE001
+            traceback.print_exc()  # never silent: the hybrid score is less reliable without the text features
             text_out["biobert_error"] = str(e)
 
     # ---- hybrid XGBoost (primary diabetes model)
@@ -347,7 +321,8 @@ def assess(form: dict, overrides: dict | None = None, use_llm: bool = True) -> d
         "data_issues": val["issues"], "nlp_extraction": {k: nlp.get(k) for k in ["conditions", "negated_conditions", "symptoms", "medications",
                                                                                  "family_history", "labs", "other_findings"]},
         "diabetes": diabetes, "hypertension": hypertension,
-        "explainability": {k: explain.get(k) for k in ["method", "lime"]},
+        "explainability": {"method": explain.get("method"), "factors": explain.get("selected"),
+                           "units": explain.get("selected_units"), "why_this_method": explain.get("reason")},
         "draft_prescription": {k: rx.get(k) for k in ["items", "warnings", "removed_by_safety_check", "review_after"]},
     }
     report, report_src = None, None

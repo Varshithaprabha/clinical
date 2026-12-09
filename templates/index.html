@@ -300,7 +300,7 @@
 
         <!-- results -->
         <div id="step3" class="hidden">
-          <div id="r_stale" class="stale hidden"><span>Details have changed since this assessment.</span><button class="btn btn-sm" id="r_rerun">Re-assess</button></div>
+          <div id="r_stale" class="stale hidden"><span>Clinical details changed since this locked assessment. The result below is still the locked one.</span><button class="btn btn-sm" id="r_rerun">Run new assessment</button></div>
 
           <div data-pane="summary">
             <div id="saved_note" class="note hidden"></div>
@@ -311,10 +311,19 @@
               <div class="tile"><div class="lbl">Hypertension <span class="badge" id="a_htn_badge"></span></div><p id="a_htn_text"></p></div>
               <div class="tile"><div class="lbl">BMI</div><div class="big" id="a_bmi">—</div><div class="small" id="a_bmi_sub"></div></div>
             </div>
-            <div class="sec"><h4>Contributing factors</h4>
-              <p class="small" style="margin:0 0 6px">What raised (red) or lowered (green) this patient's diabetes score. Longer bars mattered more. Method: LIME.</p>
+            <div class="note" id="rx_hint" style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+              <span id="rx_hint_text">A draft prescription is ready. Every line can be edited before you approve it.</span>
+              <button class="btn btn-sm" id="rx_hint_btn">Edit prescription</button></div>
+            <div class="sec"><h4>Contributing factors <span class="badge b-blue" id="xai_method" style="margin-left:6px"></span></h4>
+              <p class="small" style="margin:0 0 6px">What raised (red) or lowered (green) this patient's diabetes score. Longer bars mattered more.</p>
               <div id="a_lime"></div>
               <p class="small" id="a_lime_meta" style="margin-top:6px"></p>
+              <details class="more" id="xai_cmp_box" style="margin-top:8px"><summary>Why this method – SHAP vs LIME for this patient</summary><div>
+                <p class="small" id="xai_reason" style="margin:6px 4px 8px"></p>
+                <table class="mt" id="xai_cmp"></table>
+                <p class="small" style="margin:8px 4px 0">Both methods are computed for every patient and tested against the model: each top factor is
+                  removed in turn to check the score moves the way the method said, and the strongest supporting factors are removed together
+                  to see how much the prediction weakens. The method that matches the model better is shown.</p></div></details>
             </div>
             <details class="more"><summary>Individual model scores</summary><div><table class="mt" id="a_dm_models"></table></div></details>
             <div class="sec"><h4>Data checks</h4><div id="a_issues"></div></div>
@@ -353,6 +362,7 @@
             <div class="field"><label for="rx_doctor">Prescriber</label><input type="text" id="rx_doctor" readonly></div>
             <label class="check"><input type="checkbox" id="rx_ok"><span>I have reviewed this prescription and take clinical responsibility for it</span></label>
             <div class="actions"><button class="btn btn-primary" id="rx_print" disabled>Approve and print</button><span class="small" id="rx_msg"></span></div>
+            <div class="small" id="rx_saved" style="margin-top:6px"></div>
           </div>
 
           <div data-pane="report" class="hidden">
@@ -388,6 +398,10 @@ const $ = id => document.getElementById(id);
 const FIELDS = ["patient_id","patient_name","state","district","area","sex","pregnancy","allergies","fbs","hba1c","egfr","age","weight","height","bp","grbs","complaints","existing_illness",
                 "medications","family_history","vision","lower_limbs","advice","follow_up"];
 let RESULT = null;
+// Fields that do not change the assessment (same list as NON_CLINICAL in src/store.py)
+const NON_CLINICAL=new Set(["patient_id","patient_name","state","district","area","advice","follow_up"]);
+const clinicalKey=f=>JSON.stringify(Object.keys(f).filter(k=>!NON_CLINICAL.has(k)).sort().map(k=>[k,String(f[k]).replace(/\s+/g," ").trim()]));
+let LAST_CLIN=null;
 let DOCTOR = null, DOCTORS = [];
 
 const MODULES = [
@@ -484,6 +498,13 @@ $("save_draft").onclick=()=>{
 
 $("to_processing").onclick=()=>{
   if(!$("patient_id").value.trim()) $("patient_id").value=nextId();
+  const f=readForm();
+  // this patient is already assessed: the result is locked
+  if(RESULT&&RESULT._pid===f.patient_id){
+    if(clinicalKey(f)===LAST_CLIN){ showAssessment(); return; }  // nothing clinical changed: show the locked result, run nothing
+    if(!confirm("This patient's assessment is locked.\n\nYou changed clinical details since it was done. Run a NEW assessment with the changed details? "+
+                "It replaces the current result and prescription.\n\nPress Cancel to keep the locked assessment.")) { showAssessment(); return; }
+  }
   const s=$("record_status"); s.textContent="Assessing…"; s.className="badge b-blue";
   startProcessing();
 };
@@ -512,13 +533,12 @@ function showAssessment(){
     try{ renderAssessment(RESULT); RENDERED=RESULT; }
     catch(e){ console.error(e); box.textContent="Part of the assessment could not be displayed: "+e.message; box.classList.remove("hidden"); }
   }
-  setStep(3); enableTabs(true); $("r_stale").classList.add("hidden"); showTab(document.querySelector("#rtabs button.on").dataset.t);
+  setStep(3); enableTabs(true); $("r_stale").classList.add("hidden"); checkStale(); showTab(document.querySelector("#rtabs button.on").dataset.t);
 }
 function savedNote(d){
   const s=d&&d.saved, el=$("saved_note"); if(!s){el.classList.add("hidden");return;}
   const t=new Date(s.assessed_at).toLocaleString([], {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
-  el.innerHTML=s.reused?`<b>Saved assessment reused.</b> The clinical details are the same as when this patient was assessed on ${esc(t)}, so the same result is shown. Change a clinical field to run a new assessment.`
-                       :`New assessment saved ${esc(t)}. Submitting the same details again will show this same result.`;
+  el.innerHTML=`<b>🔒 Assessment locked for this patient</b> (assessed ${esc(t)}). Going back to the form, reloading the page or pressing Assess again shows this same result, prescription and explanation. It only changes if you edit a clinical detail and confirm a new assessment.`;
   el.classList.remove("hidden");
 }
 async function startProcessing(overrides){
@@ -543,8 +563,9 @@ $("p_meas").textContent=`${countMeasurements()} / 4`;
     if(!same){ RESULT=data; RESULT._pid=form.patient_id; }
     fillModules(state,RESULT); renderModules(state); savedNote(data);
     if(chan) chan.postMessage("assessed");
-    LAST_FORM=JSON.stringify(readForm()); $("to_processing").disabled=false;
-    { const st=$("record_status"); st.textContent="Assessed "+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}); st.className="badge b-ok"; }
+    LAST_FORM=JSON.stringify(readForm()); LAST_CLIN=clinicalKey(readForm()); $("to_processing").disabled=false;
+    localStorage.setItem("cw_current", JSON.stringify({doctor:DOCTOR&&DOCTOR.id, form:readForm(), overrides}));
+    { const st=$("record_status"); st.textContent="🔒 Locked · assessed "+new Date(data.saved.assessed_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}); st.className="badge b-ok"; }
     showAssessment();
     loadActivity();
     localStorage.setItem("cw_seq", String(parseInt((form.patient_id.match(/(\d+)$/)||[0,0])[1])||0));
@@ -621,19 +642,31 @@ function renderAssessment(d){
     const v=F[k]; const sel=x=>(v===x||(x===null&&v==null))?"selected":"";
     return `<span>${nice(k)}</span><select data-k="${k}"><option value="1" ${sel(1)}>Yes</option><option value="0" ${sel(0)}>No</option><option value="" ${v==null?"selected":""}>Unknown</option></select>`;}).join("");
 
-  // LIME
+  // Explainable AI: SHAP and LIME are both computed; the server picks the one that matches the model better
   const ex=d.explainability||{};
-  if(ex.lime&&ex.lime.length){
-    const mx=Math.max(...ex.lime.map(l=>Math.abs(l.weight)),1e-6);
-    $("a_lime").innerHTML=ex.lime.map(l=>{const w=Math.abs(l.weight)/mx*50, pos=l.weight>0;
+  const method=ex.method||(ex.lime?"LIME":""), factors=ex.selected||ex.lime;  // older saved results only had LIME
+  $("xai_method").textContent=method?`Method: ${method}`:""; $("xai_method").classList.toggle("hidden",!method);
+  if(factors&&factors.length){
+    const mx=Math.max(...factors.map(l=>Math.abs(l.weight)),1e-6);
+    $("a_lime").innerHTML=factors.map(l=>{const w=Math.abs(l.weight)/mx*50, pos=l.weight>0;
       return `<div class="lime-row"><span>${esc(l.rule)}</span>
         <div class="shap-track"><div class="mid"></div><div class="shap-bar ${pos?"pos":"neg"}" style="${pos?"left:50%":`left:${50-w}%`};width:${w}%"></div></div>
         <span class="small">${pos?"+":""}${l.weight.toFixed(3)}</span></div>`;}).join("");
-    $("a_lime_meta").textContent=ex.lime_local_prediction!=null
-      ? `LIME local estimate ${ex.lime_local_prediction.toFixed(3)} vs model score ${d.diabetes.hybrid_score} · local fit R² ${ex.lime_fit_r2}. Missing inputs were set to typical values only for this explanation.`:"";
-  } else { $("a_lime").innerHTML=`<div class="small">${esc(ex.note||ex.lime_error||"Not available")}</div>`; $("a_lime_meta").textContent=""; }
+    $("a_lime_meta").textContent=method==="SHAP"
+      ? `SHAP values in log-odds: they add up exactly to this patient's model score (${d.diabetes.hybrid_score}).`
+      : (ex.lime_local_prediction!=null?`LIME local estimate ${ex.lime_local_prediction.toFixed(3)} vs model score ${d.diabetes.hybrid_score} · local fit R² ${ex.lime_fit_r2}.`:"");
+  } else { $("a_lime").innerHTML=`<div class="small">${esc(ex.note||ex.shap_error||ex.lime_error||"Not available")}</div>`; $("a_lime_meta").textContent=""; }
+  const cmp=ex.comparison||{};
+  $("xai_cmp_box").classList.toggle("hidden",!Object.keys(cmp).length);
+  $("xai_reason").textContent=ex.reason||"";
+  const pct=x=>x==null?"—":Math.round(x*100)+"%", num=x=>x==null?"—":x.toFixed(2);
+  $("xai_cmp").innerHTML=`<tr><th>Check against the model</th>${["SHAP","LIME"].map(m=>`<th>${m}${m===method?" ✓":""}</th>`).join("")}</tr>`+
+    [["Score moved the way the method said (top 5 factors)",k=>pct(cmp[k]&&cmp[k].direction_agreement)],
+     ["Prediction weakened when its key factors were removed (log-odds)",k=>num(cmp[k]&&cmp[k].deletion_impact)],
+     ["Overall fidelity (0–1, higher is better)",k=>num(cmp[k]&&cmp[k].fidelity)]]
+    .map(([t,f])=>`<tr><td>${t}</td><td>${f("SHAP")}</td><td>${f("LIME")}</td></tr>`).join("");
 
-  renderRx(d.prescription);
+  renderRx(d.prescription_edited||d.prescription, !!d.prescription_edited);
   $("a_report_src").textContent=`Drafted from the record (${d.report.source}) – review before signing`;
   $("a_report").textContent=d.report.text;
 }
@@ -646,7 +679,7 @@ function isoPlus(interval){
   const n=+m[1], u=m[2].toLowerCase(); if(u==="day")d.setDate(d.getDate()+n); else if(u==="week")d.setDate(d.getDate()+7*n); else d.setMonth(d.getMonth()+n);
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;  // local date, not UTC
 }
-function renderRx(rx){
+function renderRx(rx, restored){
   RX=JSON.parse(JSON.stringify(rx||{})); RX.items=RX.items||[]; rx=RX;
   // the LLM sometimes returns a single string instead of a list
   const arr=a=>typeof a==="string"?(a.trim()?[a]:[]):(Array.isArray(a)?a:[]);
@@ -659,12 +692,42 @@ function renderRx(rx){
   $("rx_invest").value=arr(rx.investigations).join("\n");
   const n=arr(rx.notes_for_prescriber);
   $("rx_more").innerHTML=n.length?`<p><b>Notes for prescriber</b></p><ul style="margin:4px 0 0 18px;font-size:14px">${n.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
-  // follow-up: AI suggestion as the default interval, the clinician's own field-13 text as instructions
-  const opts=[...$("fu_interval").options].map(o=>o.value), ra=(rx.review_after||"").trim().toLowerCase();
-  $("fu_interval").value=opts.includes(ra)?ra:(ra?"custom":"2 weeks");
-  $("fu_date").value=isoPlus($("fu_interval").value==="custom"?ra:$("fu_interval").value);
-  $("fu_instr").value=$("follow_up").value.trim();
+  // follow-up: the doctor's saved choice if there is one; otherwise the AI suggestion as the default interval
+  // and the clinician's own follow-up text from the form as instructions
+  const opts=[...$("fu_interval").options].map(o=>o.value), ra=(rx.review_after||"").trim().toLowerCase(), fu=rx.follow_up;
+  if(restored&&fu){
+    $("fu_interval").value=fu.interval&&opts.includes(fu.interval)?fu.interval:"custom";
+    $("fu_date").value=fu.date||""; $("fu_instr").value=fu.instructions||"";
+  } else {
+    $("fu_interval").value=opts.includes(ra)?ra:(ra?"custom":"2 weeks");
+    $("fu_date").value=isoPlus($("fu_interval").value==="custom"?ra:$("fu_interval").value);
+    $("fu_instr").value=$("follow_up").value.trim();
+  }
   syncRx();
+  const ap=restored&&RX.approval;
+  if(ap){ $("rx_ok").checked=true; rxGate(); $("rx_badge").className="badge b-ok"; $("rx_badge").textContent="Approved by "+ap.by; }
+  else { $("rx_badge").className="badge b-amb"; $("rx_badge").textContent="Draft – review and sign"; }
+  $("rx_saved").textContent=restored?`Your edited prescription was restored${RX.saved_at?" (last saved "+new Date(RX.saved_at).toLocaleString([], {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+")":""}.`:"";
+  $("rx_hint_text").textContent=restored?"Your edited prescription for these details is restored. It stays as you left it.":"A draft prescription is ready. Every line can be edited before you approve it.";
+}
+// Edits are saved on the server with this assessment, so they come back after a reload, going back to the form
+// or reopening the patient with the same details.
+let RX_TIMER=null;
+function saveRxSoon(){
+  clearTimeout(RX_TIMER); $("rx_saved").textContent="Saving changes…";
+  RX_TIMER=setTimeout(saveRxNow,600);
+}
+async function saveRxNow(){
+  clearTimeout(RX_TIMER);
+  if(!RX||!RESULT||!RESULT.saved) return;
+  syncRx(); RX.saved_at=new Date().toISOString();
+  try{
+    const r=await fetch("/api/rx",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({patient_id:RESULT._pid,input_hash:RESULT.saved.input_hash,rx:RX})});
+    if(!r.ok) throw new Error((await r.json().catch(()=>({}))).error||r.statusText);
+    RESULT.prescription_edited=JSON.parse(JSON.stringify(RX));
+    $("rx_saved").textContent="All changes saved "+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})+".";
+  }catch(e){ $("rx_saved").textContent="Could not save changes: "+e.message; }
 }
 function drawRx(){
   const head=`<tr><th>#</th><th>Medicine</th><th>Dose</th><th>Frequency</th><th>When</th><th>Duration</th><th>Status</th><th></th></tr>`;
@@ -688,7 +751,11 @@ function drawRx(){
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{RX.items.splice(+b.dataset.del,1);drawRx();rxChanged();});
 }
 // any edit after approval withdraws the approval, so what gets printed is always what was reviewed
-function rxChanged(){ if($("rx_ok").checked){$("rx_ok").checked=false; $("rx_msg").textContent="Prescription changed – please review and approve again.";} rxGate(); }
+function rxChanged(){
+  if($("rx_ok").checked||RX.approval){$("rx_ok").checked=false; delete RX.approval; $("rx_badge").className="badge b-amb"; $("rx_badge").textContent="Draft – review and sign";
+    $("rx_msg").textContent="Prescription changed – please review and approve again.";}
+  rxGate(); saveRxSoon();
+}
 function syncRx(){
   RX.non_drug_advice=lines($("rx_advice").value); RX.investigations=lines($("rx_invest").value);
   const iv=$("fu_interval").value;
@@ -731,9 +798,11 @@ $("rx_print").onclick=()=>{
   w.document.close(); w.print();
   $("rx_badge").className="badge b-ok"; $("rx_badge").textContent="Approved by "+DOCTOR.name;
   $("rx_msg").textContent="Prescription approved and logged to your activity.";
+  RX.approval={by:DOCTOR.name,doctor_id:DOCTOR.id,at:new Date().toISOString()}; saveRxNow();
   logPrescription();
 };
 
+$("rx_hint_btn").onclick=()=>showTab("rx");
 $("reassess").onclick=()=>{
   const ov={}; document.querySelectorAll("#a_verify select").forEach(s=>ov[s.dataset.k]=s.value===""?null:+s.value);
   startProcessing(ov).then(()=>{ if(RESULT) showAssessment(); });
@@ -759,7 +828,8 @@ $("dl_pdf").onclick=async()=>{
   }catch(err){ msg.textContent="PDF failed: "+err.message; }
   finally{ btn.disabled=false; }
 };
-$("new_patient").onclick=()=>{FIELDS.forEach(k=>$(k).value="");$("age_top").value="";RESULT=null;RENDERED=null;OVERRIDES=null;OV_PID=null;
+$("new_patient").onclick=()=>{FIELDS.forEach(k=>$(k).value="");$("age_top").value="";RESULT=null;RENDERED=null;OVERRIDES=null;OV_PID=null;LAST_CLIN=null;
+  localStorage.removeItem("cw_current"); $("r_stale").classList.add("hidden");
   $("saved_note").classList.add("hidden");$("patient_id").value=nextId();
   updateBMI(); syncSex(); const s=$("record_status"); s.textContent="New record"; s.className="badge b-gray";
   LAST_FORM=null; enableTabs(false); PANE="empty"; showTab("summary"); updatePBar(); $("patient_id").focus();};
@@ -784,6 +854,12 @@ function enterWorkspace(d){
   $("rx_doctor").value=`${d.name} · ${d.specialty} · ID ${d.id}`;
   $("act_doc").textContent=d.name;
   setStep(1); loadActivity();
+  const cur=JSON.parse(localStorage.getItem("cw_current")||"null");
+  if(cur&&cur.form&&cur.doctor===d.id&&!RESULT){
+    writeForm(cur.form); updatePBar();
+    if(cur.overrides){ OVERRIDES=cur.overrides; OV_PID=cur.form.patient_id; }
+    startProcessing();  // same patient + same details -> the server returns the locked result
+  }
 }
 $("switch_doc").onclick=()=>{
   DOCTOR=null; sessionStorage.removeItem("cw_doctor"); $("doc_chip").classList.add("hidden");
@@ -828,11 +904,15 @@ function updatePBar(){
   const bits=[f.age?`${f.age} y`:"",sexT,[f.area,f.district,f.state].filter(Boolean).join(", ")].filter(Boolean);
   $("pb_detail").textContent=bits.length?bits.join(" · "):"Enter details below";
 }
-$("step1").addEventListener("input",()=>{
-  updatePBar();
-  if(RESULT&&LAST_FORM) $("r_stale").classList.toggle("hidden",JSON.stringify(readForm())===LAST_FORM);
-});
-$("step1").addEventListener("change",()=>{ if(RESULT&&LAST_FORM) $("r_stale").classList.toggle("hidden",JSON.stringify(readForm())===LAST_FORM); });
+function checkStale(){
+  if(!RESULT||!LAST_CLIN) return;
+  const f=readForm(); $("r_stale").classList.toggle("hidden",clinicalKey(f)===LAST_CLIN||RESULT._pid!==f.patient_id);
+  // keep the current patient's form (incl. advice, name, region) for a reload
+  const cur=JSON.parse(localStorage.getItem("cw_current")||"null");
+  if(cur&&cur.form&&cur.form.patient_id===f.patient_id&&clinicalKey(f)===LAST_CLIN){ cur.form=f; localStorage.setItem("cw_current",JSON.stringify(cur)); }
+}
+$("step1").addEventListener("input",()=>{ updatePBar(); checkStale(); });
+$("step1").addEventListener("change",checkStale);
 $("r_rerun").onclick=()=>$("to_processing").click();
 document.addEventListener("keydown",e=>{ if((e.ctrlKey||e.metaKey)&&e.key==="Enter"&&!$("app").classList.contains("hidden")&&!$("to_processing").disabled){ e.preventDefault(); $("to_processing").click(); } });
 updatePBar();

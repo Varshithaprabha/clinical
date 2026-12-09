@@ -13,6 +13,19 @@ import os
 from .config import LLM_MODEL, LLM_PROVIDER
 
 _client = None
+_patient = __import__("contextvars").ContextVar("llm_patient", default=None)
+
+
+class patient_scope:
+    """Within this block, LLM answers are cached for (and only for) this patient."""
+    def __init__(self, patient_id):
+        self.pid, self.tok = (patient_id or None), None
+
+    def __enter__(self):
+        self.tok = _patient.set(self.pid)
+
+    def __exit__(self, *exc):
+        _patient.reset(self.tok)
 
 CANONICAL_CONDITIONS = ["diabetes", "hypertension", "cardiovascular_disease", "stroke", "thyroid",
                         "cancer", "kidney_disease", "dyslipidemia"]
@@ -40,13 +53,28 @@ def _get_client():
 
 
 def _chat(system: str, user: str, json_mode: bool = False, max_tokens: int = 2000) -> str:
+    """One LLM call. An LLM can word or read the same notes differently on each call even at temperature 0,
+    so for a patient the first answer to each exact request is kept and reused: re-assessing the same patient
+    then reads unchanged notes the same way. The cache is per patient, so a new patient always gets a fresh answer.
+    (The patient ID is only part of the local cache key; it is never sent to the LLM.)"""
+    import hashlib
+
+    from . import store
+    pid = _patient.get()
+    key = pid and hashlib.sha256(json.dumps([pid, LLM_PROVIDER, LLM_MODEL, system, user, json_mode, max_tokens]).encode()).hexdigest()
+    cached = store.llm_get(key) if key else None
+    if cached is not None:
+        return cached
     kw = {"response_format": {"type": "json_object"}} if json_mode else {}
-    # temperature 0 + a fixed seed: the same notes should be read the same way every time
-    # (saved results in src/store.py guarantee it for repeat submissions; this narrows drift on new runs)
     resp = _get_client().chat.completions.create(
         model=LLM_MODEL, temperature=0, seed=42, max_tokens=max_tokens,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}], **kw)
-    return resp.choices[0].message.content or ""
+    out = resp.choices[0].message.content or ""
+    if key and out.strip():
+        if json_mode:
+            json.loads(out)  # only keep answers that parse; a bad one raises here and is not cached
+        store.llm_put(key, out)
+    return out
 
 
 # ------------------------------------------------------------------ extraction
@@ -138,8 +166,9 @@ DIABETES ASSESSMENT: state the status given in the input (known diabetic / meets
   from a model score alone.
 HYPERTENSION ASSESSMENT: BP category (ACC/AHA), model score, known history.
 BMI AND METABOLIC RISK: WHO category and the Asian cut-offs (overweight >=23, obese >=27.5).
-KEY CONTRIBUTING FACTORS: from the LIME explainability output (each rule and whether it
-  raised or lowered the diabetes score), in clinical language.
+KEY CONTRIBUTING FACTORS: from the explainability output ("method" is SHAP or LIME, whichever matched
+  the model better for this patient; "factors" lists each factor and whether it raised (positive) or
+  lowered (negative) the diabetes score), in clinical language. Name the method used.
 MEDICATION REVIEW: list each current medication with dose and frequency as recorded and comment on
   relevance. Then explain the rationale for each item in "draft_prescription" (already safety-checked;
   the formatted prescription is appended after your note, so do NOT rewrite it or add other drugs).

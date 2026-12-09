@@ -19,8 +19,10 @@ from src.config import ROOT
 
 DB_PATH = ROOT / "data" / "clinic.db"
 
-# Fields that do NOT change the clinical result: editing them updates the saved row but never re-runs the models.
-NON_CLINICAL = {"patient_id", "patient_name", "state", "district", "area"}
+# Fields that do NOT change the assessment: editing them updates the saved row but never re-runs the models.
+# Advice and follow-up are the doctor's plan, often written after reading the results, so typing them
+# must not produce a new assessment (the prescription's own advice / follow-up are edited on the Rx tab).
+NON_CLINICAL = {"patient_id", "patient_name", "state", "district", "area", "advice", "follow_up"}
 REGION_FIELDS = ("state", "district", "area")
 
 
@@ -39,11 +41,21 @@ def _conn():
                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
                    UNIQUE (patient_id, input_hash))""")
     c.execute("CREATE INDEX IF NOT EXISTS ix_assess_patient ON assessments (patient_id, updated_at)")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_assess_hash ON assessments (input_hash, created_at)")
+    if "rx_json" not in {r[1] for r in c.execute("PRAGMA table_info(assessments)")}:
+        c.execute("ALTER TABLE assessments ADD COLUMN rx_json TEXT")  # the prescription as the doctor edited it
+    # LLM answers per patient, keyed by patient + exact request: for the same patient the same question always
+    # gets the same answer (a new patient never sees another patient's answers)
+    c.execute("""CREATE TABLE IF NOT EXISTS llm_cache (
+                   key TEXT PRIMARY KEY, response TEXT NOT NULL, created_at TEXT NOT NULL)""")
     return c
 
 
 def _norm(v) -> str:
-    return re.sub(r"\s+", " ", str(v if v is not None else "")).strip()
+    s = re.sub(r"\s+", " ", str(v if v is not None else "")).strip()
+    if re.fullmatch(r"-?\d+(\.\d+)?", s):  # "82", "82.0" and "82.00" are the same measurement
+        s = format(float(s), "g")
+    return s
 
 
 def region_name(v) -> str:
@@ -67,19 +79,40 @@ def _region(form: dict) -> dict:
 
 
 def find(patient_id: str, input_hash: str, form: dict, doctor_id: str | None) -> dict | None:
-    """Saved result for these exact inputs, or None. A hit refreshes region / doctor / timestamp."""
+    """Saved result for these exact inputs, or None. A hit refreshes region / doctor / timestamp.
+
+    Only ever for the same patient: a new patient always gets a fresh assessment."""
     if not patient_id:
         return None
     with closing(_conn()) as c, c:
-        row = c.execute("SELECT id, result_json, created_at FROM assessments WHERE patient_id=? AND input_hash=?",
+        row = c.execute("SELECT id, result_json, created_at, rx_json FROM assessments WHERE patient_id=? AND input_hash=?",
                         (patient_id, input_hash)).fetchone()
-        if not row:
-            return None
-        r = _region(form)
-        c.execute("UPDATE assessments SET state=?, district=?, area=?, doctor_id=COALESCE(?, doctor_id), "
-                  "form_json=?, updated_at=? WHERE id=?",
-                  (r["state"], r["district"], r["area"], doctor_id, json.dumps(form), _now(), row["id"]))
-    return {"result": json.loads(row["result_json"]), "assessed_at": row["created_at"]}
+        if row:
+            r = _region(form)
+            c.execute("UPDATE assessments SET state=?, district=?, area=?, doctor_id=COALESCE(?, doctor_id), "
+                      "form_json=?, updated_at=? WHERE id=?",
+                      (r["state"], r["district"], r["area"], doctor_id, json.dumps(form), _now(), row["id"]))
+            return {"result": json.loads(row["result_json"]), "assessed_at": row["created_at"],
+                    "rx": json.loads(row["rx_json"]) if row["rx_json"] else None}
+    return None
+
+
+def save_rx(patient_id: str, input_hash: str, rx: dict) -> bool:
+    """Keep the doctor's edited prescription with the assessment it belongs to."""
+    with closing(_conn()) as c, c:
+        return c.execute("UPDATE assessments SET rx_json=?, updated_at=? WHERE patient_id=? AND input_hash=?",
+                         (json.dumps(rx), _now(), patient_id, input_hash)).rowcount == 1
+
+
+def llm_get(key: str) -> str | None:
+    with closing(_conn()) as c:
+        row = c.execute("SELECT response FROM llm_cache WHERE key=?", (key,)).fetchone()
+    return row["response"] if row else None
+
+
+def llm_put(key: str, response: str) -> None:
+    with closing(_conn()) as c, c:
+        c.execute("INSERT OR IGNORE INTO llm_cache VALUES (?,?,?)", (key, response, _now()))
 
 
 def save(patient_id: str, input_hash: str, form: dict, overrides: dict | None, result: dict,
